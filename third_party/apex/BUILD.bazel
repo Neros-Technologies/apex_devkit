@@ -1,0 +1,11 @@
+# Package marker for //third_party/apex.
+#
+# The apex sources themselves live in the @apex external repository, declared in
+# //MODULE.bazel via new_git_repository and built with the apex.BUILD overlay in
+# this directory. Consumers depend on "@apex//:apex_lib".
+#
+# apex.BUILD is intentionally NOT a BUILD file in this package (it is the overlay
+# shipped into @apex), so it is exported here for reference/tooling only.
+#
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+exports_files(["apex.BUILD"])

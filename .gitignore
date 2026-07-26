@@ -1,0 +1,6 @@
+# Bazel output symlinks
+/bazel-*
+# hedron_compile_commands output
+/compile_commands.json
+/external
+/.cache

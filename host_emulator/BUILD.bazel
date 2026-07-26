@@ -1,0 +1,121 @@
+"""Bazel surface for the APEX host emulator (NUCLEO-G071RB / STM32G0).
+
+Emulates an APEX host (drone / flight controller) walking through its flight
+stages, to exercise and check the conformance of payload devices — primarily
+activation-class devices. REPL + verbose log over the ST-Link VCP (USART3);
+APEX link on USART2; motor-current line on the real DAC (DAC1_OUT1 / PA4).
+
+Built for the `stm32g071` platform (the `stm32g071_toolchain` carries the
+cortex-m0plus + -DSTM32G043xx flags); runs on the G071RB.
+FLASH ORIGIN = 0x08000000, no bootloader.
+
+Build:
+    bazel build //host_emulator:host_emulator
+
+Flash: the .hex/.bin/.elf outputs are plain artifacts — use any SWD
+programmer (STM32CubeProgrammer, probe-rs, OpenOCD).
+
+Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+"""
+load("@aspect_bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@hedron_compile_commands//:refresh_compile_commands.bzl", "refresh_compile_commands")
+
+_HAL_CONF_DIR = "Core/Inc"
+_HAL_CONF = _HAL_CONF_DIR + "/stm32g0xx_hal_conf.h"
+
+_PACKAGE_NAME = package_name().split("/")[-1]
+_HEX_RELEASE_NAME = _PACKAGE_NAME
+
+refresh_compile_commands(
+    name = "refresh_compile_commands",
+    targets = {
+        ":host_emulator": "",
+    },
+)
+
+# ---------------------------------------------------------------------------
+# Firmware artefact chain: cc_binary → platform transition → .elf → .bin → .hex
+# ---------------------------------------------------------------------------
+
+genrule(
+    name = "host_emulator",
+    srcs = [":_internal_file_group"],
+    outs = [_HEX_RELEASE_NAME + ".hex"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O ihex $< $@",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "host_emulator_bin",
+    srcs = [":host_emulator_elf"],
+    outs = [_HEX_RELEASE_NAME + ".bin"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O binary $< $@",
+)
+
+genrule(
+    name = "host_emulator_elf",
+    srcs = [":_internal_file_group"],
+    outs = [_HEX_RELEASE_NAME + ".elf"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) $< $@",
+    tools = ["@armclang_toolchains//:objcopy"],
+    visibility = ["//visibility:public"],
+)
+
+platform_transition_filegroup(
+    name = "_internal_file_group",
+    srcs = [":_internal_cc_bin"],
+    target_platform = "//platforms:stm32g071",
+)
+
+# ---------------------------------------------------------------------------
+# C build. The stm32g071_toolchain (//toolchains:BUILD.bazel), selected by the
+# platform transition, supplies -mcpu=cortex-m0plus / -mfpu / -DSTM32G043xx /
+# -DUSE_HAL_DRIVER and the size flags, so no per-target copts are needed.
+# ---------------------------------------------------------------------------
+
+cc_binary(
+    name = "_internal_cc_bin",
+    srcs = glob(
+        [
+            "Core/Inc/*.h",
+            "Core/Src/*.c",
+            "App/Inc/*.h",
+            "App/Src/*.c",
+        ],
+        exclude = [_HAL_CONF],  # provided via the HAL target's :hal_conf dep
+    ) + [":startup_file_renamed"],
+    includes = [
+        "App/Inc",
+        "Core/Inc",
+    ],
+    linkopts = [
+        "-T $(location //toolchains/linker_files:stm32g071xx_flash_ld)",
+    ],
+    additional_linker_inputs = ["//toolchains/linker_files:stm32g071xx_flash_ld"],
+    target_compatible_with = ["//platforms/cpu:stm32g071"],
+    deps = [
+        "@apex//:apex_lib",
+        "@stm32g0xx_hal_driver//:host_emulator_hal",
+    ],
+)
+
+copy_file(
+    name = "startup_file_renamed",
+    src = "startup_stm32g071xx.s",
+    out = "startup_stm32g071xx.S",
+)
+
+# Exported so @stm32g0xx_hal_driver//:host_emulator_hal (the shim overlay in
+# //third_party/stm32) can pull this firmware's stm32g0xx_hal_conf.h in.
+cc_library(
+    name = "hal_conf",
+    srcs = [_HAL_CONF],
+    hdrs = [_HAL_CONF],
+    strip_include_prefix = _HAL_CONF_DIR,
+    visibility = ["//visibility:public"],
+)

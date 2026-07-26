@@ -1,0 +1,18 @@
+# Package marker for //third_party/stm32.
+#
+# ST's HAL and CMSIS sources are NOT vendored here — they are fetched straight
+# from ST's official GitHub in MODULE.bazel (@stm32g0xx_hal_driver,
+# @cmsis_device_g0, @cmsis_core) and built with the *.BUILD shim overlays in
+# this directory. Consumers depend on:
+#   @stm32g0xx_hal_driver//:host_emulator_hal
+#   @stm32g0xx_hal_driver//:reference_device_hal
+#
+# The *.BUILD files are intentionally NOT BUILD files of this package (they are
+# the overlays shipped into those external repos); exported for reference.
+#
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+exports_files([
+    "stm32g0xx_hal_driver.BUILD",
+    "cmsis_device_g0.BUILD",
+    "cmsis_core.BUILD",
+])

@@ -1,0 +1,128 @@
+"""APEX devkit — host emulator + reference device for validating APEX device
+compliance.
+
+Kept deliberately minimal so external vendors can build it with almost no
+Neros infrastructure. @apex and @bazel_armclang both come from Neros's
+open-source GitHub; everything else comes from the Bazel Central Registry or
+ST's public GitHub.
+
+Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+"""
+
+module(
+    name = "apex_devkit",
+    repo_name = "apex_devkit",
+)
+
+new_git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "new_git_repository")
+
+################################################################################
+# APEX PROTOCOL LIBRARY
+################################################################################
+# The apex repo is a bazel-free, Make-based portable C library, so it is NOT a
+# Bazel module and cannot be pulled via bazel_dep/git_override. We fetch it via
+# new_git_repository and overlay a BUILD file (//third_party/apex:apex.BUILD) —
+# the apex repo itself stays free of bazel files. To update: set commit to the
+# desired SHA.
+#
+# Local dev against an unpushed apex checkout:
+#   bazel build … --override_repository=apex=/path/to/apex
+new_git_repository(
+    name = "apex",
+    remote = "https://github.com/Neros-Technologies/APEX.git",
+    commit = "9dd214f41da300b64743c6f9f6fedec749e95c98",  # v0.8.0
+    build_file = "//third_party/apex:apex.BUILD",
+)
+
+################################################################################
+# ST HAL / CMSIS (fetched from ST's official GitHub, not vendored)
+################################################################################
+# These are the exact split repos that STM32CubeG0's Drivers/ submodules point
+# at (latest releases at time of porting):
+#   stm32g0xx-hal-driver  v1.4.7
+#   cmsis-device-g0       v1.4.5
+#   cmsis-core            v5.6.0
+# Shim BUILD overlays live in //third_party/stm32. External-safe by design:
+# no ST code is redistributed in this repo.
+new_git_repository(
+    name = "stm32g0xx_hal_driver",
+    remote = "https://github.com/STMicroelectronics/stm32g0xx-hal-driver.git",
+    commit = "a0cf8a8b96183fdcc2e3b1cf0bcf0825f27bd0c9",  # v1.4.7
+    build_file = "//third_party/stm32:stm32g0xx_hal_driver.BUILD",
+)
+
+new_git_repository(
+    name = "cmsis_device_g0",
+    remote = "https://github.com/STMicroelectronics/cmsis-device-g0.git",
+    commit = "f576c24e123edf3332988ecd49512c0f35f85186",  # v1.4.5
+    build_file = "//third_party/stm32:cmsis_device_g0.BUILD",
+)
+
+new_git_repository(
+    name = "cmsis_core",
+    remote = "https://github.com/STMicroelectronics/cmsis-core.git",
+    commit = "96d6da4e252b06dcfdc041e7df23e86161c33007",  # v5.6.0
+    build_file = "//third_party/stm32:cmsis_core.BUILD",
+)
+
+################################################################################
+# PUBLIC (BCR) DEPS
+################################################################################
+
+bazel_dep(name = "rules_cc", version = "0.2.14")
+bazel_dep(name = "platforms", version = "0.0.11")
+bazel_dep(name = "bazel_skylib", version = "1.8.1")
+bazel_dep(name = "aspect_bazel_lib", version = "2.16.0")
+
+################################################################################
+# ARM CROSS-COMPILER TOOLCHAIN (ATfE / clang via bazel_armclang)
+################################################################################
+# bazel_armclang downloads the open-source Arm Toolchain for Embedded from
+# ARM's GitHub releases and wraps it as Bazel cc toolchains. This is the
+# Neros open-source release; switch the git_override to a plain bazel_dep
+# once it lands on the Bazel Central Registry.
+bazel_dep(name = "bazel_armclang", version = "0.1.0")
+git_override(
+    module_name = "bazel_armclang",
+    commit = "0f0281d68ad75f1849ccd569fb0c4c3f4fb2bd47",  # v0.1.0, "Initial OSS release"
+    remote = "https://github.com/Neros-Technologies/bazel_armclang.git",
+)
+
+armclang = use_extension("@bazel_armclang//:extensions.bzl", "armclang")
+armclang.toolchain(
+    name = "stm32g071",
+    # Only clang-flavor / project flags here — CPU-specific flags (arch,
+    # float ABI, MCU defines, section GC) live on //platforms:stm32g071 as
+    # platform flags. Optimization flags come from bazel_armclang's default
+    # per-mode profile (opt: -Oz -g0, dbg: -O1 -g3).
+    copts = [
+        "-std=gnu17",
+        "-Wall",
+        "-Wextra",
+        "-fstack-size-section",
+    ],
+    # `--icf=safe` merges identical functions. `-fno-exceptions -fno-rtti` at
+    # link time steers ATfE's multilib selector toward the smaller variants
+    # (no exception unwinding tables / typeinfo).
+    linkopts = [
+        "-Wl,--icf=safe",
+        "-fno-exceptions",
+        "-fno-rtti",
+    ],
+    target_compatible_with = ["//platforms/cpu:stm32g071"],
+    version = "22.1.0",
+)
+use_repo(armclang, "armclang_toolchains")
+
+register_toolchains("@armclang_toolchains//:all")
+
+################################################################################
+# C AUTOCOMPLETE (compile_commands.json) — dev only
+################################################################################
+
+bazel_dep(name = "hedron_compile_commands", dev_dependency = True)
+git_override(
+    module_name = "hedron_compile_commands",
+    commit = "ab0dc643f0471e5309e6cef89a0a67ccc854b07c",
+    remote = "https://github.com/hedronvision/bazel-compile-commands-extractor.git",
+)

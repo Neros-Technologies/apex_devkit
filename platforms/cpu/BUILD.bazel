@@ -1,0 +1,11 @@
+# MCU constraint that pairs //toolchains:stm32g071_toolchain with
+# //platforms:stm32g071 during toolchain resolution.
+#
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+constraint_setting(name = "mcu")
+
+constraint_value(
+    name = "stm32g071",
+    constraint_setting = ":mcu",
+    visibility = ["//visibility:public"],
+)

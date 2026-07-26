@@ -1,0 +1,32 @@
+# Target platform for the devkit firmware. Defined locally so external
+# vendors need no shared platform definitions.
+#
+# CPU-specific flags live HERE (platform-based flags), not on the toolchain:
+# the armclang toolchain entry in MODULE.bazel carries only clang-flavor /
+# project flags, so the same toolchain definition would serve any Cortex-M
+# platform added later.
+#
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+platform(
+    name = "stm32g071",
+    constraint_values = [
+        "@platforms//cpu:armv6-m",
+        "@platforms//os:none",
+        "//platforms/cpu:stm32g071",
+    ],
+    flags = [
+        "--copt=-mcpu=cortex-m0plus",
+        "--linkopt=-mcpu=cortex-m0plus",
+        "--copt=-mfloat-abi=soft",
+        "--linkopt=-mfloat-abi=soft",
+        "--copt=-mthumb",
+        "--linkopt=-mthumb",
+        "--copt=-ffunction-sections",
+        "--copt=-fdata-sections",
+        "--linkopt=-Wl,--gc-sections",
+        "--linkopt=-Wl,--print-memory-usage",
+        "--copt=-DSTM32G071xx",
+        "--copt=-DUSE_HAL_DRIVER",
+    ],
+    visibility = ["//visibility:public"],
+)

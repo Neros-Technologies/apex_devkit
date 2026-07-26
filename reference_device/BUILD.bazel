@@ -1,0 +1,105 @@
+"""Bazel surface for the APEX demo device — H7 (NUCLEO-G071RB).
+
+The device-under-test counterpart to host_emulator: an activation-class
+payload with three preconditions (self-test, PROPS_WITH_THROTTLE on connector
+Pin 3, PROPS_ON_FLYING on Pin 4) plus a motor-current ADC read on PA4. APEX
+link on USART2 (PD5/PD6); debug log on the ST-Link VCP (USART3, PD8/PD9).
+
+Built for the `stm32g071` platform; runs on the G071RB.
+
+    bazel build //reference_device:reference_device
+
+Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+"""
+load("@aspect_bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@hedron_compile_commands//:refresh_compile_commands.bzl", "refresh_compile_commands")
+
+_HAL_CONF_DIR = "Core/Inc"
+_HAL_CONF = _HAL_CONF_DIR + "/stm32g0xx_hal_conf.h"
+
+_PACKAGE_NAME = package_name().split("/")[-1]
+_HEX_RELEASE_NAME = _PACKAGE_NAME
+
+refresh_compile_commands(
+    name = "refresh_compile_commands",
+    targets = {":reference_device": ""},
+)
+
+# ---------------------------------------------------------------------------
+# Firmware artefact chain
+# ---------------------------------------------------------------------------
+
+genrule(
+    name = "reference_device",
+    srcs = [":_internal_file_group"],
+    outs = [_HEX_RELEASE_NAME + ".hex"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O ihex $< $@",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "reference_device_bin",
+    srcs = [":reference_device_elf"],
+    outs = [_HEX_RELEASE_NAME + ".bin"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O binary $< $@",
+)
+
+genrule(
+    name = "reference_device_elf",
+    srcs = [":_internal_file_group"],
+    outs = [_HEX_RELEASE_NAME + ".elf"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) $< $@",
+    tools = ["@armclang_toolchains//:objcopy"],
+    visibility = ["//visibility:public"],
+)
+
+platform_transition_filegroup(
+    name = "_internal_file_group",
+    srcs = [":_internal_cc_bin"],
+    target_platform = "//platforms:stm32g071",
+)
+
+cc_binary(
+    name = "_internal_cc_bin",
+    srcs = glob(
+        [
+            "Core/Inc/*.h",
+            "Core/Src/*.c",
+            "App/Inc/*.h",
+            "App/Src/*.c",
+        ],
+        exclude = [_HAL_CONF],
+    ) + [":startup_file_renamed"],
+    includes = [
+        "App/Inc",
+        "Core/Inc",
+    ],
+    linkopts = [
+        "-T $(location //toolchains/linker_files:stm32g071xx_flash_ld)",
+    ],
+    additional_linker_inputs = ["//toolchains/linker_files:stm32g071xx_flash_ld"],
+    target_compatible_with = ["//platforms/cpu:stm32g071"],
+    deps = [
+        "@apex//:apex_lib",
+        "@stm32g0xx_hal_driver//:reference_device_hal",
+    ],
+)
+
+copy_file(
+    name = "startup_file_renamed",
+    src = "startup_stm32g071xx.s",
+    out = "startup_stm32g071xx.S",
+)
+
+cc_library(
+    name = "hal_conf",
+    srcs = [_HAL_CONF],
+    hdrs = [_HAL_CONF],
+    strip_include_prefix = _HAL_CONF_DIR,
+    visibility = ["//visibility:public"],
+)

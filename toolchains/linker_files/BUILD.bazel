@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+
+filegroup(
+    name = "stm32g071xx_flash_ld",
+    srcs = ["STM32G071XX_FLASH.ld"],
+    visibility = ["//visibility:public"],
+)

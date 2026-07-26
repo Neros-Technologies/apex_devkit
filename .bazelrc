@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+
+# Cross-compile toolchain selection goes through platforms (the firmware BUILD
+# files transition to //platforms:stm32g071).
+build --incompatible_enable_cc_toolchain_resolution
+# Keep symbols in the .elf — debuggers and post-mortem fault analysis need them
+# (https://github.com/bazelbuild/bazel/issues/3039).
+build --strip=never
+
+test --test_output=all --test_summary=detailed
