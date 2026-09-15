@@ -2,8 +2,8 @@
  * main.c — APEX host emulator entry point (NUCLEO-G071RB / STM32G071).
  *
  * Brings up the G0 (clocks, peripherals) then hands off to the APEX host
- * application in apex_host_app.c. Much simpler than the H7 predecessor: no
- * MPU/cache management (the M0+ has neither), single 36 KB SRAM.
+ * application in apex_host_app.c. The Cortex-M0+ has no MPU or cache, so
+ * bring-up is minimal; single 36 KB SRAM.
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */

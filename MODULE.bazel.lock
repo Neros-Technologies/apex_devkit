@@ -148,7 +148,7 @@
     "@@bazel_armclang+//:extensions.bzl%armclang": {
       "general": {
         "bzlTransitiveDigest": "SHQ0cLu5owHHIng/9GjQyQ6Erqpm6U/teeAPEFZSkA4=",
-        "usagesDigest": "T5yvtNk2cKh3wKY2jYHD/WxOxuK+/rbS/IRKpRfYAEs=",
+        "usagesDigest": "YbDl2268Z0SfjTYNiBeJ5qJeISDgSvQ+8XbScy2CcW8=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -184,7 +184,8 @@
             "repoRuleId": "@@bazel_armclang+//armclang:repositories.bzl%atfe_toolchains_hub",
             "attributes": {
               "custom_toolchains": [
-                "{\"copts\":[\"-std=gnu17\",\"-Wall\",\"-Wextra\",\"-fstack-size-section\"],\"linkopts\":[\"-Wl,--icf=safe\",\"-fno-exceptions\",\"-fno-rtti\"],\"name\":\"stm32g071\",\"profile\":{\"dbg\":[\"-O1\",\"-g3\"],\"fastbuild\":[\"-O1\",\"-g1\"],\"opt\":[\"-Oz\",\"-g0\"]},\"target_compatible_with\":[\"@@//platforms/cpu:stm32g071\"],\"version\":\"22.1.0\"}"
+                "{\"copts\":[\"-std=gnu17\",\"-Wall\",\"-Wextra\",\"-fstack-size-section\"],\"linkopts\":[\"-Wl,--icf=safe\",\"-fno-exceptions\",\"-fno-rtti\"],\"name\":\"stm32g071\",\"profile\":{\"dbg\":[\"-O1\",\"-g3\"],\"fastbuild\":[\"-O1\",\"-g1\"],\"opt\":[\"-Oz\",\"-g0\"]},\"target_compatible_with\":[\"@@//platforms/cpu:stm32g071\"],\"version\":\"22.1.0\"}",
+                "{\"copts\":[\"-std=gnu17\",\"-Wall\",\"-Wextra\",\"-fstack-size-section\"],\"linkopts\":[\"-Wl,--icf=safe\",\"-fno-exceptions\",\"-fno-rtti\"],\"name\":\"stm32g491\",\"profile\":{\"dbg\":[\"-O1\",\"-g3\"],\"fastbuild\":[\"-O1\",\"-g1\"],\"opt\":[\"-Oz\",\"-g0\"]},\"target_compatible_with\":[\"@@//platforms/cpu:stm32g491\"],\"version\":\"22.1.0\"}"
               ]
             }
           }

@@ -2,18 +2,24 @@
 
 Emulates an APEX host (drone / flight controller) walking through its flight
 stages, to exercise and check the conformance of payload devices — primarily
-activation-class devices. REPL + verbose log over the ST-Link VCP (USART3);
-APEX link on USART2; motor-current line on the real DAC (DAC1_OUT1 / PA4).
+activation-class devices. REPL + verbose log over the ST-Link VCP (USART2);
+APEX link on USART1; motor-current line on the real DAC (DAC1_OUT1 / PA4).
 
-Built for the `stm32g071` platform (the `stm32g071_toolchain` carries the
-cortex-m0plus + -DSTM32G043xx flags); runs on the G071RB.
-FLASH ORIGIN = 0x08000000, no bootloader.
+Two board targets share the App/ layer:
+  //host_emulator:host_emulator       — NUCLEO-G071RB (STM32G0, Cortex-M0+),
+                                        Core/ BSP, //platforms:stm32g071.
+  //host_emulator:host_emulator_g491  — NUCLEO-G491RE (STM32G4, Cortex-M4F),
+                                        Core_g4/ BSP, //platforms:stm32g491.
+Both FLASH at ORIGIN = 0x08000000, no bootloader.
 
 Build:
-    bazel build //host_emulator:host_emulator
+    bazel build //host_emulator:host_emulator        # G071
+    bazel build //host_emulator:host_emulator_g491   # G491
 
 Flash: the .hex/.bin/.elf outputs are plain artifacts — use any SWD
-programmer (STM32CubeProgrammer, probe-rs, OpenOCD).
+programmer (STM32CubeProgrammer, probe-rs, OpenOCD). The G491 emulator has
+been verified in hardware-in-the-loop against a G071 reference device (full
+discovery → activation walk).
 
 Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
 """
@@ -26,8 +32,13 @@ load("@hedron_compile_commands//:refresh_compile_commands.bzl", "refresh_compile
 _HAL_CONF_DIR = "Core/Inc"
 _HAL_CONF = _HAL_CONF_DIR + "/stm32g0xx_hal_conf.h"
 
+# NUCLEO-G491RE variant: same App/ layer, a separate G4 Core BSP (Core_g4/).
+_HAL_CONF_G4_DIR = "Core_g4/Inc"
+_HAL_CONF_G4 = _HAL_CONF_G4_DIR + "/stm32g4xx_hal_conf.h"
+
 _PACKAGE_NAME = package_name().split("/")[-1]
 _HEX_RELEASE_NAME = _PACKAGE_NAME
+_HEX_RELEASE_NAME_G4 = _PACKAGE_NAME + "_g491"
 
 refresh_compile_commands(
     name = "refresh_compile_commands",
@@ -117,5 +128,87 @@ cc_library(
     srcs = [_HAL_CONF],
     hdrs = [_HAL_CONF],
     strip_include_prefix = _HAL_CONF_DIR,
+    visibility = ["//visibility:public"],
+)
+
+# ===========================================================================
+# NUCLEO-G491RE variant (STM32G4). Same App/ sources, a parallel artefact chain
+# transitioning to //platforms:stm32g491 and pulling the Core_g4 BSP + G4 HAL.
+# The G071 targets above are untouched — everything still builds for the G071.
+#
+#     bazel build //host_emulator:host_emulator_g491
+# ===========================================================================
+
+genrule(
+    name = "host_emulator_g491",
+    srcs = [":_internal_file_group_g491"],
+    outs = [_HEX_RELEASE_NAME_G4 + ".hex"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O ihex $< $@",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "host_emulator_g491_bin",
+    srcs = [":host_emulator_g491_elf"],
+    outs = [_HEX_RELEASE_NAME_G4 + ".bin"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O binary $< $@",
+)
+
+genrule(
+    name = "host_emulator_g491_elf",
+    srcs = [":_internal_file_group_g491"],
+    outs = [_HEX_RELEASE_NAME_G4 + ".elf"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) $< $@",
+    tools = ["@armclang_toolchains//:objcopy"],
+    visibility = ["//visibility:public"],
+)
+
+platform_transition_filegroup(
+    name = "_internal_file_group_g491",
+    srcs = [":_internal_cc_bin_g491"],
+    target_platform = "//platforms:stm32g491",
+)
+
+cc_binary(
+    name = "_internal_cc_bin_g491",
+    srcs = glob(
+        [
+            "Core_g4/Inc/*.h",
+            "Core_g4/Src/*.c",
+            "App/Inc/*.h",
+            "App/Src/*.c",
+        ],
+        exclude = [_HAL_CONF_G4],  # provided via the HAL target's :hal_conf_g491 dep
+    ) + [":startup_file_renamed_g491"],
+    includes = [
+        "App/Inc",
+        "Core_g4/Inc",
+    ],
+    linkopts = [
+        "-T $(location //toolchains/linker_files:stm32g491xx_flash_ld)",
+    ],
+    additional_linker_inputs = ["//toolchains/linker_files:stm32g491xx_flash_ld"],
+    target_compatible_with = ["//platforms/cpu:stm32g491"],
+    deps = [
+        "@apex//:apex_lib",
+        "@stm32g4xx_hal_driver//:host_emulator_g491_hal",
+    ],
+)
+
+copy_file(
+    name = "startup_file_renamed_g491",
+    src = "startup_stm32g491xx.s",
+    out = "startup_stm32g491xx.S",
+)
+
+# Exported so @stm32g4xx_hal_driver//:host_emulator_g491_hal can pull this
+# firmware's stm32g4xx_hal_conf.h in.
+cc_library(
+    name = "hal_conf_g491",
+    srcs = [_HAL_CONF_G4],
+    hdrs = [_HAL_CONF_G4],
+    strip_include_prefix = _HAL_CONF_G4_DIR,
     visibility = ["//visibility:public"],
 )
