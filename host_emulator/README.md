@@ -20,7 +20,7 @@ signal lands on the Arduino headers — no soldering.
 - Speaks the APEX wire protocol on **USART1** (the link to the device under test).
 - Runs the host-side stack: discovery / device-ID assignment, `HOST_STATE`
   broadcast, the activation-class host (CAPABILITY / COMMAND / STATUS / ACK /
-  PRECOND_INFO).
+  DISPLAY_TEXT / HOST_DISPLAY_INFO).
 - Models a flight controller — `armed`, `throttle %`, `flight_state` — and
   evaluates the **host conditions** an activation device can gate on:
   - `PROPS_ON_GROUND`     — FC armed, props at idle.
@@ -35,12 +35,29 @@ signal lands on the Arduino headers — no soldering.
 ## Build & flash
 
 ```sh
-bazel build //host_emulator:host_emulator       # .hex
+bazel build //host_emulator:host_emulator       # .hex  (NUCLEO-G071RB)
 bazel build //host_emulator:host_emulator_bin   # .bin
 ```
 
 Flashing: the `.hex`/`.bin`/`.elf` outputs are plain artifacts — use any SWD
 programmer (STM32CubeProgrammer, probe-rs, OpenOCD).
+
+### NUCLEO-G491RE variant
+
+The emulator also builds for the NUCLEO-G491RE (STM32G4, Cortex-M4F) — handy
+when a G071 board isn't at hand. Same App/ layer and identical Arduino-header
+pinout; only the Core BSP differs (`Core_g4/`: M4F 170 MHz clock tree,
+hard-float, USART AF7, per-channel DMA vectors), selected by
+`//platforms:stm32g491`.
+
+```sh
+bazel build //host_emulator:host_emulator_g491       # .hex  (NUCLEO-G491RE)
+bazel build //host_emulator:host_emulator_g491_bin   # .bin
+```
+
+The reference device stays G071-only, so a mixed rig (G491 host emulator + G071
+reference device) is a supported pairing — verified end-to-end in
+hardware-in-the-loop (discovery → CONFIG → full activation walk).
 
 The APEX library is fetched from the public
 [APEX](https://github.com/Neros-Technologies/APEX) release via
@@ -88,7 +105,10 @@ gpio <3|4> <0|1>                      manually drive a connector line
 aout <mV> | aout raw <code> | aout auto | aout scale <mV>   motor-current line ('dac' alias)
 start <dev> <idx>                     send START_PRECONDITION
 enable <dev> | disable <dev> | trigger <dev>
-info <dev> <idx>                      request PRECOND_INFO display strings
+display <dev>                         send HOST_DISPLAY_INFO (OSD real estate)
+phys <dev>                            request PHYS_INFO (mass + inertia)
+osd [dev]                             show latest OSD strings pushed via DISPLAY_TEXT
+diag [on|off]                         link diagnostics: one-shot snapshot, or toggle the 2 s auto-print (default off)
 auto <on|off>                         autonomous host-condition firing (default on)
 status                                host model + discovered devices
 run [dev]                             hands-free full-stage conformance walk

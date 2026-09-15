@@ -41,11 +41,12 @@ The REPL/debug consoles need no wiring (USART2 → ST-LINK VCP on each board).
 The user button B1 (PC13, the device's hardware trigger) is **active-low** on
 the Nucleo-64.
 
-**Bring the host up first** (or power-cycle both together). A device that was
-already CONNECTED to a previous host session cannot be re-adopted by a rebooted
-host — the protocol currently has no explicit re-enumeration (tracked
-internally; the device's 5 s silence watchdog is held off by the new host's
-1 Hz `HOST_STATE` broadcast).
+**Power-on order no longer matters** (APEX v1). Both sides beacon their
+supported wire-version range until each has heard the other (proactive mutual
+beaconing), and a freshly booted host runs a `RESET_REQUEST` boot sweep
+(§3.2.13) that re-enumerates any device still holding a stale session from a
+previous host incarnation. Device hot-swaps are arbitrated by the 5 s heartbeat
+watchdog. (Under v0 the host had to come up first — that caveat is retired.)
 
 ## Dependency map
 

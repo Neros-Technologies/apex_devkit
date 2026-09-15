@@ -9,7 +9,7 @@
  * START_PRECONDITION, SET_ENABLED, TRIGGER — while logging everything
  * verbosely.
  *
- * It is the mirror image of apex_demo_device (the reference *device*); wire the
+ * It is the mirror image of the reference device (reference_device/); wire the
  * two together for an end-to-end loopback.
  *
  * Board: NUCLEO-G071RB (STM32G0). Transport:
@@ -54,7 +54,7 @@
 /* ======================================================================== */
 
 /* RX rings. Two max-encoded frames give the main loop slack to drain. */
-#define APEX_RX_RING_LEN (2u * APEX_V0_MAX_ENCODED_FRAME_LENGTH)
+#define APEX_RX_RING_LEN (2u * APEX_MAX_ENCODED_FRAME_LENGTH)
 #define REPL_RX_RING_LEN 128u
 #define REPL_LINE_MAX    96u
 
@@ -150,8 +150,12 @@ static const char* act_state_name(uint8_t s)
       return "VALIDATING";
     case APEX_ACTIVATION_STATE_READY:
       return "READY";
+    case APEX_ACTIVATION_STATE_ENABLING:
+      return "ENABLING";
     case APEX_ACTIVATION_STATE_ENABLED:
       return "ENABLED";
+    case APEX_ACTIVATION_STATE_DISABLING:
+      return "DISABLING";
     case APEX_ACTIVATION_STATE_EXECUTING:
       return "EXECUTING";
     case APEX_ACTIVATION_STATE_EXHAUSTED:
@@ -200,6 +204,8 @@ static const char* host_cond_name(uint8_t c)
       return "PROPS_ON_GROUND";
     case APEX_ACT_PRECOND_PROPS_WITH_THROTTLE:
       return "PROPS_WITH_THROTTLE";
+    case APEX_ACT_PRECOND_PROPS_ON_FLYING_TIMER:
+      return "PROPS_ON_FLYING_TIMER";
     case APEX_ACT_PRECOND_CUSTOM:
       return "CUSTOM";
     default:
@@ -223,6 +229,8 @@ static const char* ack_result_name(uint8_t r)
       return "REJECT_NOT_SUPPORTED";
     case APEX_ACT_REJECT_MALFORMED:
       return "REJECT_MALFORMED";
+    case APEX_ACT_REJECT_BUSY:
+      return "REJECT_BUSY";
     default:
       return "?";
   }
@@ -234,8 +242,8 @@ static const char* dev_status_name(uint8_t s)
   {
     case APEX_DEV_STATUS_UNKNOWN:
       return "UNKNOWN";
-    case APEX_DEV_STATUS_NEW:
-      return "NEW";
+    case APEX_DEV_STATUS_PROVISIONAL:
+      return "PROVISIONAL";
     case APEX_DEV_STATUS_CONNECTED:
       return "CONNECTED";
     case APEX_DEV_STATUS_EXPENDED:
@@ -278,6 +286,7 @@ static bool s_armed;
 static uint8_t s_throttle_pct; /* 0..100 */
 static apex_flight_state_t s_flight_state = APEX_FLIGHT_STATE_STANDBY;
 static bool s_auto = true; /* autonomous host-condition firing */
+static bool s_diag_on;      /* periodic [diag] auto-print; off by default (`diag on`) */
 
 /* Analog motor-current line (DAC1_OUT1, PA4). */
 static bool s_aout_manual;           /* true: held at s_aout_manual_count */
@@ -303,6 +312,11 @@ typedef struct
    * host-condition held; cleared when the condition drops, so a re-armed
    * condition re-fires. */
   uint16_t start_sent_mask;
+  /* Latest OSD text pushed by the device via advisory DISPLAY_TEXT (§6.8),
+   * indexed by display-target slot: 0..15 = precondition lines (targets
+   * 0x00..0x0F), 16..30 = banner lines (0xF0..0xFE). Empty string = unset or
+   * cleared. Surfaced on demand by the `osd` command. */
+  char osd[APEX_ACT_DISPLAY_N_TARGETS][APEX_ACT_DISPLAY_CHAR_LIMIT_DEFAULT + 1u];
 } tracked_dev_t;
 
 static tracked_dev_t s_devs[HOST_APP_MAX_TRACKED];
@@ -326,6 +340,34 @@ static uint32_t s_run_step_ms;
 static uint8_t s_run_dev; /* target device_id, 0 = first connected */
 
 /* ======================================================================== */
+/* REPL async-output bracket                                                 */
+/* ======================================================================== */
+
+/* The VCP is shared between the line editor and unsolicited output — the 2 s
+ * diag, protocol-event logs, and the `run` walk. Emitting those mid-keystroke
+ * used to scribble over whatever the operator was typing and leave a stale or
+ * missing prompt. Bracket every unsolicited emit between these two calls:
+ * _begin() wipes the current "apex> <partial>" line, _end() reprints the
+ * prompt followed by the in-progress input so the operator's half-typed
+ * command reappears untouched below the log.
+ *
+ * Safe because the main loop is cooperative with blocking TX: no emit can
+ * interrupt another, so the editor state (s_line/s_line_len) is stable across
+ * a begin/…/end bracket. Synchronous command output (dispatch_line) is NOT
+ * bracketed — it already runs right after the echoed newline and prints its
+ * own trailing prompt. */
+static void repl_async_begin(void)
+{
+  vcp_bytes("\r\033[K", 4); /* CR, then ANSI erase-to-end-of-line */
+}
+
+static void repl_async_end(void)
+{
+  vcp("apex> ");
+  if (s_line_len) vcp_bytes(s_line, s_line_len); /* redraw half-typed input */
+}
+
+/* ======================================================================== */
 /* Forward decls                                                             */
 /* ======================================================================== */
 
@@ -342,10 +384,14 @@ static void on_act_status(void* user,
 static void on_act_ack(void* user,
                        uint8_t device_id,
                        const apex_activation_ack_t* ack);
-static void on_act_precond_info(void* user,
+static void on_act_display_text(void* user,
                                 uint8_t device_id,
-                                uint8_t idx,
-                                const apex_activation_precond_info_t* info);
+                                uint8_t target,
+                                const char* text,
+                                size_t text_len);
+static void on_phys_update(void* user,
+                           uint8_t device_id,
+                           const apex_phys_t* phys);
 
 static void drain_apex_rx(uint32_t now_ms);
 static void drain_repl_rx(void);
@@ -363,6 +409,9 @@ static void run_tick(uint32_t now_ms);
 static tracked_dev_t* dev_lookup(uint8_t device_id);
 static tracked_dev_t* dev_get_or_alloc(uint8_t device_id);
 static tracked_dev_t* first_connected(void);
+
+static void print_diag(uint32_t now_ms);
+static void print_osd(uint8_t device_id);
 
 /* ======================================================================== */
 /* HAL ISR callbacks                                                         */
@@ -452,6 +501,7 @@ void apex_host_app_init(void)
   hcfg.host_state_period_ms = 1000u; /* §3.2.5 floor */
   hcfg.tx = on_core_tx;
   hcfg.on_device_event = on_core_device_event;
+  hcfg.on_phys_update = on_phys_update; /* v1: unsolicited/queried PHYS_INFO */
   apex_host_init(&s_host, &hcfg);
   apex_host_set_flight_state(&s_host, s_flight_state);
 
@@ -461,7 +511,7 @@ void apex_host_app_init(void)
   ahooks.on_capability = on_act_capability;
   ahooks.on_status = on_act_status;
   ahooks.on_ack = on_act_ack;
-  ahooks.on_precond_info = on_act_precond_info;
+  ahooks.on_display_text = on_act_display_text; /* v1: replaces PRECOND_INFO */
   apex_activation_host_init(&s_acthost, &s_host, &ahooks);
 
   /* Start both RX rings. */
@@ -494,40 +544,15 @@ void apex_host_app_tick(void)
 
   apex_host_tick(&s_host, now_ms);
 
-  /* DIAG: every 2 s, report raw APEX RX bytes + discovered device count so we
-   * can see whether the host is hearing the device at all. */
+  /* Periodic link-diagnostic snapshot. Off by default (it buries the protocol
+   * and OSD logs); `diag on` enables the 2 s auto-print, `diag` prints one. */
   static uint32_t s_diag_ms;
-  if ((uint32_t)(now_ms - s_diag_ms) >= 2000u)
+  if (s_diag_on && (uint32_t)(now_ms - s_diag_ms) >= 2000u)
   {
     s_diag_ms = now_ms;
-    uint8_t n = 0;
-    for (uint8_t i = 0; i < HOST_APP_MAX_TRACKED; i++)
-      if (s_devs[i].in_use) n++;
-    vcp("[diag] apex_rx=%lu devs=%u core=%u | u1.RxState=0x%lx dma_ndtr=%lu/%u\r\n",
-        (unsigned long)g_apex_rx_total, n,
-        (unsigned)apex_host_device_count(&s_host),
-        (unsigned long)huart1.RxState,
-        (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_usart1_rx),
-        (unsigned)APEX_RX_RING_LEN);
-    vcp("[diag] framer: ok=%lu cobs=%lu crc=%lu ver=%lu len=%lu\r\n",
-        (unsigned long)s_host.framer.frames_ok,
-        (unsigned long)s_host.framer.frames_dropped_cobs,
-        (unsigned long)s_host.framer.frames_dropped_crc,
-        (unsigned long)s_host.framer.frames_dropped_version,
-        (unsigned long)s_host.framer.frames_dropped_length);
-    vcp("[diag] slots:");
-    for (int si = 0; si < APEX_HOST_MAX_DEVICES; si++)
-    {
-      const apex_host_device_slot_t* sl = &s_host.devices[si];
-      if (sl->device_id != APEX_DEVICE_ID_UNASSIGNED)
-        vcp(" [id=%u %s rx_age=%lums]", sl->device_id,
-            dev_status_name(sl->status),
-            (unsigned long)(now_ms - sl->last_rx_ms));
-    }
-    vcp("\r\n");
-    vcp("[diag] rx_raw[%u]:", g_rxtap_len);
-    for (uint8_t i = 0; i < g_rxtap_len; i++) vcp(" %02x", g_rxtap[i]);
-    vcp("\r\n");
+    repl_async_begin(); /* async context: preserve the operator's input line */
+    print_diag(now_ms);
+    repl_async_end();
   }
 
   /* LED heartbeat: 1 Hz so we can see the board is alive. */
@@ -641,14 +666,15 @@ static void on_core_device_event(void* user,
                                  apex_device_status_t status)
 {
   (void)user;
-  vcp("\r\n[host] device %u -> %s\r\n", device_id, dev_status_name(status));
+  repl_async_begin();
+  vcp("[host] device %u -> %s\r\n", device_id, dev_status_name(status));
   if (status == APEX_DEV_STATUS_FAULT || status == APEX_DEV_STATUS_EXPENDED)
   {
     /* Keep the slot for inspection but stop re-arming preconditions. */
     tracked_dev_t* d = dev_lookup(device_id);
     if (d) d->start_sent_mask = 0;
   }
-  vcp("apex> ");
+  repl_async_end();
 }
 
 static void on_act_capability(void* user,
@@ -657,9 +683,11 @@ static void on_act_capability(void* user,
 {
   (void)user;
   tracked_dev_t* d = dev_get_or_alloc(device_id);
+  repl_async_begin();
   if (!d)
   {
-    vcp("\r\n[host] device table full; ignoring dev %u\r\n", device_id);
+    vcp("[host] device table full; ignoring dev %u\r\n", device_id);
+    repl_async_end();
     return;
   }
 
@@ -668,7 +696,7 @@ static void on_act_capability(void* user,
   d->n_precond = cap->n_preconditions;
   d->start_sent_mask = 0; /* fresh session */
 
-  vcp("\r\n[host] CAPABILITY from dev %u\r\n", device_id);
+  vcp("[host] CAPABILITY from dev %u\r\n", device_id);
   vcp("       uuid=");
   for (int i = 0; i < 16; i++) vcp("%02x", cap->payload_type_uuid[i]);
   vcp("\r\n       preconditions=%u trigger_sources=%u\r\n",
@@ -693,13 +721,18 @@ static void on_act_capability(void* user,
         g->pin,
         g->active_high ? "high" : "low");
   }
+  /* v1 §6.3 optional timing tail: worst-case enable/disable durations. */
+  if (cap->enable_time_ms || cap->disable_time_ms)
+    vcp("       timing: enable=%ums disable=%ums\r\n",
+        cap->enable_time_ms, cap->disable_time_ms);
 
-  /* Ask for the display strings too — purely for nicer logs. */
-  for (uint8_t i = 0; i < cap->n_preconditions; i++)
-  {
-    apex_activation_host_request_precond_info(&s_acthost, device_id, i, 0);
-  }
-  vcp("apex> ");
+  /* v1 §6.7: declare our display real estate. The device then pushes
+   * DISPLAY_TEXT (advisory OSD strings) at its own cadence — surfaced via
+   * on_act_display_text — replacing the v0 host-pulled PRECOND_INFO exchange. */
+  apex_activation_host_send_display_info(&s_acthost, device_id,
+                                         32u /* char_limit */,
+                                         2u /* banner lines */);
+  repl_async_end();
 }
 
 static void on_act_status(void* user,
@@ -724,7 +757,8 @@ static void on_act_status(void* user,
   /* Log on every state change; preconditions inline so the walk is visible. */
   if (state_changed)
   {
-    vcp("\r\n[host] dev %u STATUS state=%s remaining=%u",
+    repl_async_begin();
+    vcp("[host] dev %u STATUS state=%s remaining=%u",
         device_id,
         act_state_name(st->state),
         st->activations_remaining);
@@ -733,7 +767,8 @@ static void on_act_status(void* user,
     {
       vcp(" p%u=%s", i, precond_state_name(st->precondition_states[i]));
     }
-    vcp("\r\napex> ");
+    vcp("\r\n");
+    repl_async_end();
   }
 }
 
@@ -742,27 +777,70 @@ static void on_act_ack(void* user,
                        const apex_activation_ack_t* ack)
 {
   (void)user;
-  vcp("\r\n[host] dev %u ACK cmd=%u -> %s (state=%s)\r\napex> ",
+  repl_async_begin();
+  vcp("[host] dev %u ACK cmd=%u -> %s (state=%s)\r\n",
       device_id,
       ack->acked_command,
       ack_result_name(ack->result),
       act_state_name(ack->current_state));
+  repl_async_end();
 }
 
-static void on_act_precond_info(void* user,
+/* Map a DISPLAY_TEXT target byte to a compact OSD storage slot: precondition
+ * lines 0x00..0x0F -> 0..15, banner lines 0xF0..0xFE -> 16..30; -1 if reserved. */
+static int osd_target_slot(uint8_t target)
+{
+  if (target <= APEX_ACT_DISPLAY_TARGET_PRECOND_MAX) return (int)target;
+  if (target >= APEX_ACT_DISPLAY_TARGET_BANNER_MIN &&
+      target <= APEX_ACT_DISPLAY_TARGET_BANNER_MAX)
+    return (int)APEX_ACT_DISPLAY_N_PRECOND_TARGETS +
+           (int)(target - APEX_ACT_DISPLAY_TARGET_BANNER_MIN);
+  return -1;
+}
+
+/* v1 §6.8: advisory DISPLAY_TEXT pushed by the device. `text` is NOT
+ * NUL-terminated (points into the frame buffer); `target` is a precondition
+ * line (0x00..0x0F) or a banner line (0xF0..0xFE); text_len 0 = target cleared.
+ * We stash the latest per target (so `osd` can snapshot the current OSD) and
+ * log it as it arrives. */
+static void on_act_display_text(void* user,
                                 uint8_t device_id,
-                                uint8_t idx,
-                                const apex_activation_precond_info_t* info)
+                                uint8_t target,
+                                const char* text,
+                                size_t text_len)
 {
   (void)user;
-  vcp("\r\n[host] dev %u precond %u info: "
-      "\"%s\"/\"%s\"/\"%s\"/\"%s\"\r\napex> ",
-      device_id,
-      idx,
-      info->str_not_started ? info->str_not_started : "",
-      info->str_running ? info->str_running : "",
-      info->str_valid ? info->str_valid : "",
-      info->str_failed ? info->str_failed : "");
+  /* get_or_alloc, not lookup: a device re-enumerating already-validated re-pushes
+   * its OSD the instant it reconnects, which can arrive before we've processed
+   * its CAPABILITY/STATUS — allocate the slot here so no OSD line is dropped. */
+  tracked_dev_t* d = dev_get_or_alloc(device_id);
+  int slot = osd_target_slot(target);
+  if (d && slot >= 0)
+  {
+    size_t n = (text && text_len) ? text_len : 0u;
+    if (n > APEX_ACT_DISPLAY_CHAR_LIMIT_DEFAULT) n = APEX_ACT_DISPLAY_CHAR_LIMIT_DEFAULT;
+    if (n) memcpy(d->osd[slot], text, n);
+    d->osd[slot][n] = '\0'; /* empty string when cleared */
+  }
+  repl_async_begin();
+  vcp("[host] dev %u DISPLAY_TEXT target=0x%02x \"%.*s\"\r\n",
+      device_id, target, (int)text_len, (text && text_len) ? text : "");
+  repl_async_end();
+}
+
+/* v1 §3.2.10: a device's PHYS_INFO (config-time query reply or unsolicited
+ * in-flight update) decoded into host order. */
+static void on_phys_update(void* user,
+                           uint8_t device_id,
+                           const apex_phys_t* phys)
+{
+  (void)user;
+  repl_async_begin();
+  vcp("[host] dev %u PHYS mass=%ug cg=(%d,%d,%d)mm I=(%ld,%ld,%ld)g.cm2\r\n",
+      device_id, phys->mass_grams,
+      phys->cg_offset_x_mm, phys->cg_offset_y_mm, phys->cg_offset_z_mm,
+      (long)phys->ixx, (long)phys->iyy, (long)phys->izz);
+  repl_async_end();
 }
 
 /* ======================================================================== */
@@ -821,11 +899,12 @@ static void auto_fire_preconditions(void)
                                             : APEX_PRECOND_NOT_STARTED;
       if (pstate == APEX_PRECOND_NOT_STARTED)
       {
-        vcp("\r\n[host] %s met -> START_PRECONDITION dev %u precond "
-            "%u\r\napex> ",
+        repl_async_begin();
+        vcp("[host] %s met -> START_PRECONDITION dev %u precond %u\r\n",
             host_cond_name(b->host_condition),
             d->device_id,
             idx);
+        repl_async_end();
         apex_activation_host_start_precondition(&s_acthost, d->device_id, idx);
         d->start_sent_mask |= bit;
       }
@@ -1033,43 +1112,55 @@ static void run_tick(uint32_t now_ms)
        * spurious "dev absent". 15 s ceiling so a truly-absent device still ends. */
       if (target)
       {
-        vcp("\r\n[run] device %u present (state=%s) -> starting walk\r\n",
+        repl_async_begin();
+        vcp("[run] device %u present (state=%s) -> starting walk\r\n",
             target->device_id, act_state_name(target->state));
+        repl_async_end();
         s_run_step = RUN_STANDBY;
         s_run_step_ms = 0;
       }
       else if (s_run_step_ms != 0 &&
                (uint32_t)(now_ms - s_run_step_ms) >= 15000u)
       {
-        vcp("\r\n[run] no device discovered after 15 s; aborting\r\napex> ");
+        repl_async_begin();
+        vcp("[run] no device discovered after 15 s; aborting\r\n");
+        repl_async_end();
         s_run_step = RUN_IDLE;
       }
       break;
 
     case RUN_STANDBY:
-      vcp("\r\n[run] === conformance walk start ===\r\n");
+      repl_async_begin();
+      vcp("[run] === conformance walk start ===\r\n");
       apply_stage("standby");
+      repl_async_end();
       s_run_step = RUN_GND;
       s_run_step_ms = now_ms ? now_ms : 1;
       break;
 
     case RUN_GND:
       if (!elapsed) break;
+      repl_async_begin();
       apply_stage("gnd");
+      repl_async_end();
       s_run_step = RUN_THROTTLE;
       s_run_step_ms = now_ms ? now_ms : 1;
       break;
 
     case RUN_THROTTLE:
       if (!elapsed) break;
+      repl_async_begin();
       apply_stage("throttle");
+      repl_async_end();
       s_run_step = RUN_FLYING;
       s_run_step_ms = now_ms ? now_ms : 1;
       break;
 
     case RUN_FLYING:
       if (!elapsed) break;
+      repl_async_begin();
       apply_stage("flying");
+      repl_async_end();
       s_run_step = RUN_WAIT_READY;
       s_run_step_ms = now_ms ? now_ms : 1;
       break;
@@ -1077,16 +1168,20 @@ static void run_tick(uint32_t now_ms)
     case RUN_WAIT_READY:
       if (target && target->state == APEX_ACTIVATION_STATE_READY)
       {
-        vcp("\r\n[run] dev %u READY -> SET_ENABLED\r\n", target->device_id);
+        repl_async_begin();
+        vcp("[run] dev %u READY -> SET_ENABLED\r\n", target->device_id);
+        repl_async_end();
         apex_activation_host_set_enabled(&s_acthost, target->device_id);
         s_run_step = RUN_WAIT_ENABLED;
         s_run_step_ms = now_ms ? now_ms : 1;
       }
       else if ((uint32_t)(now_ms - s_run_step_ms) >= RUN_WAIT_MS)
       {
-        vcp("\r\n[run] timeout waiting for READY (dev %s, state=%s)\r\n",
+        repl_async_begin();
+        vcp("[run] timeout waiting for READY (dev %s, state=%s)\r\n",
             target ? "stuck" : "absent",
             target ? act_state_name(target->state) : "-");
+        repl_async_end();
         s_run_step = RUN_DONE;
       }
       break;
@@ -1094,21 +1189,27 @@ static void run_tick(uint32_t now_ms)
     case RUN_WAIT_ENABLED:
       if (target && target->state == APEX_ACTIVATION_STATE_ENABLED)
       {
-        vcp("\r\n[run] dev %u ENABLED -> TRIGGER\r\n", target->device_id);
+        repl_async_begin();
+        vcp("[run] dev %u ENABLED -> TRIGGER\r\n", target->device_id);
+        repl_async_end();
         apex_activation_host_trigger(&s_acthost, target->device_id);
         s_run_step = RUN_DONE;
         s_run_step_ms = now_ms ? now_ms : 1;
       }
       else if ((uint32_t)(now_ms - s_run_step_ms) >= RUN_WAIT_MS)
       {
-        vcp("\r\n[run] timeout waiting for ENABLED (state=%s)\r\n",
+        repl_async_begin();
+        vcp("[run] timeout waiting for ENABLED (state=%s)\r\n",
             target ? act_state_name(target->state) : "-");
+        repl_async_end();
         s_run_step = RUN_DONE;
       }
       break;
 
     case RUN_DONE:
-      vcp("\r\n[run] === walk complete ===\r\napex> ");
+      repl_async_begin();
+      vcp("[run] === walk complete ===\r\n");
+      repl_async_end();
       s_run_step = RUN_IDLE;
       break;
 
@@ -1166,10 +1267,80 @@ static void print_help(void)
       "                             (DAC1_OUT1 PA4, 0.3V+0.5mV/W; 'dac' alias)\r\n");
   vcp("  start <dev> <idx>          send START_PRECONDITION\r\n"
       "  enable <dev> | disable <dev> | trigger <dev>\r\n");
-  vcp("  info <dev> <idx>           request PRECOND_INFO strings\r\n"
-      "  auto <on|off>              autonomous host-condition firing\r\n");
+  vcp("  display <dev>              send HOST_DISPLAY_INFO (OSD real estate)\r\n"
+      "  phys <dev>                 request PHYS_INFO (mass + inertia)\r\n");
+  vcp("  osd [dev]                  show latest OSD strings (DISPLAY_TEXT)\r\n"
+      "  diag [on|off]              link diag: snapshot, or toggle 2 s auto\r\n");
+  vcp("  auto <on|off>              autonomous host-condition firing\r\n");
   vcp("  run [dev]                  hands-free full-stage walk\r\n"
       "  reset                      back to STANDBY / disarmed\r\n");
+}
+
+/* Link-diagnostic snapshot (raw APEX RX, framer stats, host slots, RX tap). No
+ * async bracketing here — the periodic caller in the tick wraps it; the `diag`
+ * command runs synchronously and lets dispatch print the trailing prompt. */
+static void print_diag(uint32_t now_ms)
+{
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < HOST_APP_MAX_TRACKED; i++)
+    if (s_devs[i].in_use) n++;
+  vcp("[diag] apex_rx=%lu devs=%u core=%u | u1.RxState=0x%lx dma_ndtr=%lu/%u\r\n",
+      (unsigned long)g_apex_rx_total, n,
+      (unsigned)apex_host_device_count(&s_host),
+      (unsigned long)huart1.RxState,
+      (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_usart1_rx),
+      (unsigned)APEX_RX_RING_LEN);
+  vcp("[diag] framer: ok=%lu cobs=%lu crc=%lu ver=%lu len=%lu\r\n",
+      (unsigned long)s_host.framer.frames_ok,
+      (unsigned long)s_host.framer.frames_dropped_cobs,
+      (unsigned long)s_host.framer.frames_dropped_crc,
+      (unsigned long)s_host.framer.frames_dropped_version,
+      (unsigned long)s_host.framer.frames_dropped_length);
+  vcp("[diag] slots:");
+  for (int si = 0; si < APEX_HOST_MAX_DEVICES; si++)
+  {
+    const apex_host_device_slot_t* sl = &s_host.devices[si];
+    if (sl->device_id != APEX_DEVICE_ID_UNASSIGNED)
+      vcp(" [id=%u %s rx_age=%lums]", sl->device_id,
+          dev_status_name(sl->status),
+          (unsigned long)(now_ms - sl->last_rx_ms));
+  }
+  vcp("\r\n");
+  vcp("[diag] rx_raw[%u]:", g_rxtap_len);
+  for (uint8_t i = 0; i < g_rxtap_len; i++) vcp(" %02x", g_rxtap[i]);
+  vcp("\r\n");
+}
+
+/* Snapshot the latest OSD strings a device has pushed via DISPLAY_TEXT. */
+static void print_osd(uint8_t device_id)
+{
+  tracked_dev_t* d = dev_lookup(device_id);
+  if (!d || !d->in_use)
+  {
+    vcp("osd: dev %u not tracked\r\n", device_id);
+    return;
+  }
+  vcp("osd dev %u:\r\n", device_id);
+  bool any = false;
+  for (uint8_t i = 0; i < APEX_ACT_DISPLAY_N_PRECOND_TARGETS; i++)
+  {
+    if (d->osd[i][0])
+    {
+      vcp("  precond %u (0x%02x): \"%s\"\r\n", i, i, d->osd[i]);
+      any = true;
+    }
+  }
+  for (uint8_t i = 0; i < APEX_ACT_DISPLAY_N_BANNER_TARGETS; i++)
+  {
+    uint8_t slot = (uint8_t)(APEX_ACT_DISPLAY_N_PRECOND_TARGETS + i);
+    if (d->osd[slot][0])
+    {
+      vcp("  banner %u (0x%02x): \"%s\"\r\n", i,
+          (unsigned)(APEX_ACT_DISPLAY_TARGET_BANNER_MIN + i), d->osd[slot]);
+      any = true;
+    }
+  }
+  if (!any) vcp("  (no OSD text received yet)\r\n");
 }
 
 static void print_status(void)
@@ -1347,16 +1518,47 @@ static void dispatch_line(char* line)
     vcp("TRIGGER dev %lu\r\n", (unsigned long)a);
     apex_activation_host_trigger(&s_acthost, (uint8_t)a);
   }
-  else if (strcmp(cmd, "info") == 0 && argc >= 3 && parse_u32(argv[1], &a) &&
-           parse_u32(argv[2], &b))
+  else if (strcmp(cmd, "display") == 0 && argc >= 2 && parse_u32(argv[1], &a))
   {
-    vcp("PRECOND_INFO_REQUEST dev %lu precond %lu\r\n",
-        (unsigned long)a,
-        (unsigned long)b);
-    apex_activation_host_request_precond_info(&s_acthost,
-                                              (uint8_t)a,
-                                              (uint8_t)b,
-                                              0);
+    vcp("HOST_DISPLAY_INFO dev %lu (char_limit=32 banners=2)\r\n",
+        (unsigned long)a);
+    apex_activation_host_send_display_info(&s_acthost, (uint8_t)a, 32u, 2u);
+  }
+  else if (strcmp(cmd, "phys") == 0 && argc >= 2 && parse_u32(argv[1], &a))
+  {
+    vcp("PHYS_REQUEST dev %lu\r\n", (unsigned long)a);
+    apex_host_request_phys(&s_host, (uint8_t)a);
+  }
+  else if (strcmp(cmd, "osd") == 0)
+  {
+    if (argc >= 2 && parse_u32(argv[1], &a))
+    {
+      print_osd((uint8_t)a);
+    }
+    else
+    {
+      bool any = false;
+      for (uint8_t i = 0; i < HOST_APP_MAX_TRACKED; i++)
+        if (s_devs[i].in_use) { print_osd(s_devs[i].device_id); any = true; }
+      if (!any) vcp("osd: no devices tracked\r\n");
+    }
+  }
+  else if (strcmp(cmd, "diag") == 0)
+  {
+    if (argc >= 2 && strcmp(argv[1], "on") == 0)
+    {
+      s_diag_on = true;
+      vcp("diag periodic on (2 s)\r\n");
+    }
+    else if (argc >= 2 && strcmp(argv[1], "off") == 0)
+    {
+      s_diag_on = false;
+      vcp("diag periodic off\r\n");
+    }
+    else
+    {
+      print_diag(HAL_GetTick()); /* one-shot snapshot */
+    }
   }
   else if (strcmp(cmd, "auto") == 0 && argc >= 2)
   {
@@ -1371,12 +1573,13 @@ static void dispatch_line(char* line)
     if (s_run_step_ms == 0) s_run_step_ms = 1;
     vcp("run started (target dev %s); waiting for discovery...\r\n",
         s_run_dev ? "set" : "first");
-    return; /* run_tick prints its own prompts */
+    /* run_tick's own output is bracketed (repl_async_*), so fall through to a
+     * normal prompt rather than leaving the line bare until discovery. */
   }
   else if (strcmp(cmd, "loopback") == 0)
   {
-    /* USART1 self-test. Jumper THIS board's PD5<->PD6, then run `loopback`.
-     * Transmit a known pattern out USART2_TX and watch the RX DMA counter.
+    /* USART1 self-test. Jumper THIS board's PC4<->PC5, then run `loopback`.
+     * Transmit a known pattern out USART1_TX and watch the RX DMA counter.
      *   NDTR moves  -> this board's USART1 TX+RX+pins are all good, so the
      *                  fault is the cross-board wire or the OTHER board's pin.
      *   NDTR frozen -> this board's own USART1 pin path is dead (solder

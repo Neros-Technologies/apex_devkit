@@ -15,4 +15,7 @@ exports_files([
     "stm32g0xx_hal_driver.BUILD",
     "cmsis_device_g0.BUILD",
     "cmsis_core.BUILD",
+    # G4 overlays for the NUCLEO-G491RE emulator variant. @cmsis_core is shared.
+    "stm32g4xx_hal_driver.BUILD",
+    "cmsis_device_g4.BUILD",
 ])

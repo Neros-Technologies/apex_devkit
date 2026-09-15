@@ -30,7 +30,7 @@ new_git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl"
 new_git_repository(
     name = "apex",
     remote = "https://github.com/Neros-Technologies/APEX.git",
-    commit = "9dd214f41da300b64743c6f9f6fedec749e95c98",  # v0.8.0
+    commit = "c8ff68300a507ae930b197148b7eaca890303f48",  # v1.0.0
     build_file = "//third_party/apex:apex.BUILD",
 )
 
@@ -63,6 +63,26 @@ new_git_repository(
     remote = "https://github.com/STMicroelectronics/cmsis-core.git",
     commit = "96d6da4e252b06dcfdc041e7df23e86161c33007",  # v5.6.0
     build_file = "//third_party/stm32:cmsis_core.BUILD",
+)
+
+# STM32G4 HAL / CMSIS — for the NUCLEO-G491RE variant of the host emulator (the
+# reference device stays G071-only). Same fetch-from-ST pattern as the G0 repos;
+# cmsis_core above is shared (Cortex-M core headers are family-agnostic). The
+# G491 startup + system_stm32g4xx.c are vendored under host_emulator/ (matching
+# the G0 side), so these two provide only the HAL sources and the CMSIS device
+# headers.
+new_git_repository(
+    name = "stm32g4xx_hal_driver",
+    remote = "https://github.com/STMicroelectronics/stm32g4xx-hal-driver.git",
+    commit = "bcc55e0ff83e87b6b14b40a79d5e29f5f341c11c",  # v1.2.7
+    build_file = "//third_party/stm32:stm32g4xx_hal_driver.BUILD",
+)
+
+new_git_repository(
+    name = "cmsis_device_g4",
+    remote = "https://github.com/STMicroelectronics/cmsis-device-g4.git",
+    commit = "aee7567d776ff002e319a4f19d62deb4cea72b75",  # v1.2.6
+    build_file = "//third_party/stm32:cmsis_device_g4.BUILD",
 )
 
 ################################################################################
@@ -110,6 +130,28 @@ armclang.toolchain(
         "-fno-rtti",
     ],
     target_compatible_with = ["//platforms/cpu:stm32g071"],
+    version = "22.1.0",
+)
+
+# Second registration for the NUCLEO-G491RE emulator variant. Identical
+# clang-flavor / project flags — the CPU-specific flags (cortex-m4, hard-float
+# FPU, -DSTM32G491xx) live on //platforms:stm32g491. Only target_compatible_with
+# differs, so toolchain resolution picks this entry for the G491 platform and
+# the stm32g071 entry above for the G071 platform.
+armclang.toolchain(
+    name = "stm32g491",
+    copts = [
+        "-std=gnu17",
+        "-Wall",
+        "-Wextra",
+        "-fstack-size-section",
+    ],
+    linkopts = [
+        "-Wl,--icf=safe",
+        "-fno-exceptions",
+        "-fno-rtti",
+    ],
+    target_compatible_with = ["//platforms/cpu:stm32g491"],
     version = "22.1.0",
 )
 use_repo(armclang, "armclang_toolchains")
