@@ -4,3 +4,15 @@
 /compile_commands.json
 /external
 /.cache
+
+# Python tooling (host_emulator/tools)
+__pycache__/
+*.pyc
+
+# Dashboard session logs (host_emulator/tools, replayable)
+logdump/
+# Serial / REPL capture logs (e.g. session.log)
+*.log
+
+# macOS Finder metadata
+.DS_Store

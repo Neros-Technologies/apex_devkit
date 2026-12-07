@@ -30,3 +30,65 @@ platform(
     ],
     visibility = ["//visibility:public"],
 )
+
+# NUCLEO-G491RE: STM32G491 is a Cortex-M4F (armv7e-m) with a single-precision
+# FPU, so it carries hard-float ABI + fpv4-sp-d16 flags where the G071 (M0+,
+# armv6-m) uses soft float. Same App/ sources build against either platform; the
+# Core_g4 BSP and the g491 armclang toolchain are selected by the //platforms/
+# cpu:stm32g491 constraint below.
+platform(
+    name = "stm32g491",
+    constraint_values = [
+        "@platforms//cpu:armv7e-m",
+        "@platforms//os:none",
+        "//platforms/cpu:stm32g491",
+    ],
+    flags = [
+        "--copt=-mcpu=cortex-m4",
+        "--linkopt=-mcpu=cortex-m4",
+        "--copt=-mfloat-abi=hard",
+        "--linkopt=-mfloat-abi=hard",
+        "--copt=-mfpu=fpv4-sp-d16",
+        "--linkopt=-mfpu=fpv4-sp-d16",
+        "--copt=-mthumb",
+        "--linkopt=-mthumb",
+        "--copt=-ffunction-sections",
+        "--copt=-fdata-sections",
+        "--linkopt=-Wl,--gc-sections",
+        "--linkopt=-Wl,--print-memory-usage",
+        "--copt=-DSTM32G491xx",
+        "--copt=-DUSE_HAL_DRIVER",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# NUCLEO-H533RE: STM32H533 is a Cortex-M33 (armv8-m.main) with a single-
+# precision FPU — hard-float ABI + fpv5-sp-d16, which ATfE ships as the
+# armv8m.main_hard_fp multilib. Same App/ sources; the Core_h5 BSP and the
+# h533 armclang toolchain are selected by the //platforms/cpu:stm32h533
+# constraint below.
+platform(
+    name = "stm32h533",
+    constraint_values = [
+        "@platforms//cpu:armv8-m",
+        "@platforms//os:none",
+        "//platforms/cpu:stm32h533",
+    ],
+    flags = [
+        "--copt=-mcpu=cortex-m33",
+        "--linkopt=-mcpu=cortex-m33",
+        "--copt=-mfloat-abi=hard",
+        "--linkopt=-mfloat-abi=hard",
+        "--copt=-mfpu=fpv5-sp-d16",
+        "--linkopt=-mfpu=fpv5-sp-d16",
+        "--copt=-mthumb",
+        "--linkopt=-mthumb",
+        "--copt=-ffunction-sections",
+        "--copt=-fdata-sections",
+        "--linkopt=-Wl,--gc-sections",
+        "--linkopt=-Wl,--print-memory-usage",
+        "--copt=-DSTM32H533xx",
+        "--copt=-DUSE_HAL_DRIVER",
+    ],
+    visibility = ["//visibility:public"],
+)

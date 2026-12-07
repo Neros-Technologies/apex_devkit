@@ -30,7 +30,7 @@ new_git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl"
 new_git_repository(
     name = "apex",
     remote = "https://github.com/Neros-Technologies/APEX.git",
-    commit = "9dd214f41da300b64743c6f9f6fedec749e95c98",  # v0.8.0
+    commit = "a15ea017c3dd626ee3296991f903a9d19d54ae7d",  # v1.0.1
     build_file = "//third_party/apex:apex.BUILD",
 )
 
@@ -65,6 +65,44 @@ new_git_repository(
     build_file = "//third_party/stm32:cmsis_core.BUILD",
 )
 
+# STM32G4 HAL / CMSIS — for the NUCLEO-G491RE variant of the host emulator (the
+# reference device stays G071-only). Same fetch-from-ST pattern as the G0 repos;
+# cmsis_core above is shared (Cortex-M core headers are family-agnostic). The
+# G491 startup + system_stm32g4xx.c are vendored under host_emulator/ (matching
+# the G0 side), so these two provide only the HAL sources and the CMSIS device
+# headers.
+new_git_repository(
+    name = "stm32g4xx_hal_driver",
+    remote = "https://github.com/STMicroelectronics/stm32g4xx-hal-driver.git",
+    commit = "bcc55e0ff83e87b6b14b40a79d5e29f5f341c11c",  # v1.2.7
+    build_file = "//third_party/stm32:stm32g4xx_hal_driver.BUILD",
+)
+
+new_git_repository(
+    name = "cmsis_device_g4",
+    remote = "https://github.com/STMicroelectronics/cmsis-device-g4.git",
+    commit = "aee7567d776ff002e319a4f19d62deb4cea72b75",  # v1.2.6
+    build_file = "//third_party/stm32:cmsis_device_g4.BUILD",
+)
+
+# STM32H5 HAL / CMSIS — for the NUCLEO-H533RE variant of the host emulator.
+# Same pattern as the G4 pair above; cmsis_core is shared. The H533 startup +
+# system_stm32h5xx.c are vendored under host_emulator/ (Core_h5/), so these two
+# provide only the HAL sources and the CMSIS device headers.
+new_git_repository(
+    name = "stm32h5xx_hal_driver",
+    remote = "https://github.com/STMicroelectronics/stm32h5xx-hal-driver.git",
+    commit = "4b27033297df34437bfef6b3451d9b102d4ed9e5",  # v1.7.0
+    build_file = "//third_party/stm32:stm32h5xx_hal_driver.BUILD",
+)
+
+new_git_repository(
+    name = "cmsis_device_h5",
+    remote = "https://github.com/STMicroelectronics/cmsis-device-h5.git",
+    commit = "884b8dc78e41cbfca008363342b17f4a9e8641f7",  # v1.7.0
+    build_file = "//third_party/stm32:cmsis_device_h5.BUILD",
+)
+
 ################################################################################
 # PUBLIC (BCR) DEPS
 ################################################################################
@@ -73,6 +111,7 @@ bazel_dep(name = "rules_cc", version = "0.2.14")
 bazel_dep(name = "platforms", version = "0.0.11")
 bazel_dep(name = "bazel_skylib", version = "1.8.1")
 bazel_dep(name = "aspect_bazel_lib", version = "2.16.0")
+bazel_dep(name = "rules_python", version = "1.6.3")
 
 ################################################################################
 # ARM CROSS-COMPILER TOOLCHAIN (ATfE / clang via bazel_armclang)
@@ -112,9 +151,71 @@ armclang.toolchain(
     target_compatible_with = ["//platforms/cpu:stm32g071"],
     version = "22.1.0",
 )
+
+# Second registration for the NUCLEO-G491RE emulator variant. Identical
+# clang-flavor / project flags — the CPU-specific flags (cortex-m4, hard-float
+# FPU, -DSTM32G491xx) live on //platforms:stm32g491. Only target_compatible_with
+# differs, so toolchain resolution picks this entry for the G491 platform and
+# the stm32g071 entry above for the G071 platform.
+armclang.toolchain(
+    name = "stm32g491",
+    copts = [
+        "-std=gnu17",
+        "-Wall",
+        "-Wextra",
+        "-fstack-size-section",
+    ],
+    linkopts = [
+        "-Wl,--icf=safe",
+        "-fno-exceptions",
+        "-fno-rtti",
+    ],
+    target_compatible_with = ["//platforms/cpu:stm32g491"],
+    version = "22.1.0",
+)
+
+# Third registration for the NUCLEO-H533RE emulator variant (Cortex-M33). As
+# above, only target_compatible_with differs — the cortex-m33 / fpv5-sp-d16 /
+# -DSTM32H533xx flags live on //platforms:stm32h533.
+armclang.toolchain(
+    name = "stm32h533",
+    copts = [
+        "-std=gnu17",
+        "-Wall",
+        "-Wextra",
+        "-fstack-size-section",
+    ],
+    linkopts = [
+        "-Wl,--icf=safe",
+        "-fno-exceptions",
+        "-fno-rtti",
+    ],
+    target_compatible_with = ["//platforms/cpu:stm32h533"],
+    version = "22.1.0",
+)
 use_repo(armclang, "armclang_toolchains")
 
 register_toolchains("@armclang_toolchains//:all")
+
+################################################################################
+# PC-SIDE TOOLING (python) — host_emulator/tools
+################################################################################
+# Hermetic Python + pinned pyserial for the PC-side dashboard
+# (//host_emulator/tools). Re-pin after editing tools/requirements.txt:
+#   bazel run //host_emulator/tools:requirements_lock.update
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    python_version = "3.13",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pypi_apex_devkit",
+    python_version = "3.13",
+    requirements_lock = "//host_emulator/tools:requirements_lock.txt",
+)
+use_repo(pip, "pypi_apex_devkit")
 
 ################################################################################
 # C AUTOCOMPLETE (compile_commands.json) — dev only

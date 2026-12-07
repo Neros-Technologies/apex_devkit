@@ -1,9 +1,9 @@
-"""Bazel surface for the APEX demo device — H7 (NUCLEO-G071RB).
+"""Bazel surface for the APEX reference device (NUCLEO-G071RB).
 
 The device-under-test counterpart to host_emulator: an activation-class
 payload with three preconditions (self-test, PROPS_WITH_THROTTLE on connector
 Pin 3, PROPS_ON_FLYING on Pin 4) plus a motor-current ADC read on PA4. APEX
-link on USART2 (PD5/PD6); debug log on the ST-Link VCP (USART3, PD8/PD9).
+link on USART1 (PC4/PC5); debug log on the ST-Link VCP (USART2, PA2/PA3).
 
 Built for the `stm32g071` platform; runs on the G071RB.
 
