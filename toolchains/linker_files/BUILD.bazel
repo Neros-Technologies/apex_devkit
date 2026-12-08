@@ -5,3 +5,15 @@ filegroup(
     srcs = ["STM32G071XX_FLASH.ld"],
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "stm32g491xx_flash_ld",
+    srcs = ["STM32G491XX_FLASH.ld"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "stm32h533xx_flash_ld",
+    srcs = ["STM32H533XX_FLASH.ld"],
+    visibility = ["//visibility:public"],
+)

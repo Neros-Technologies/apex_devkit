@@ -1,7 +1,7 @@
 # APEX devkit
 
 Tools for developing **APEX payload devices** and validating their compliance
-with the APEX protocol — the UART payload-interface spoken between a Neros
+with the APEX protocol — the UART payload-interface spoken between an
 airframe (the *host*) and its payload (the *device*).
 
 Two firmware images, both targeting the **NUCLEO-G071RB** (STM32G071, Cortex-M0+)
@@ -9,7 +9,7 @@ Two firmware images, both targeting the **NUCLEO-G071RB** (STM32G071, Cortex-M0+
 
 | Package | Role | What it's for |
 | --- | --- | --- |
-| [`//host_emulator`](host_emulator/) | Emulates the **host** (drone / flight controller) | Point it at *your* device to check conformance. REPL + verbose protocol log on the ST-Link VCP; walks the airframe flight stages and fires host conditions exactly like a real FC. |
+| [`//host_emulator`](host_emulator/) | Emulates the **host** (drone / flight controller) | Point it at *your* device to check conformance. REPL + verbose protocol log on the ST-Link VCP; walks the airframe flight stages and fires host conditions exactly like a real FC. A Python curses dashboard ([`host_emulator/tools/`](host_emulator/README.md#curses-front-end-tools)) drives it over the same USB cable with live host-state readouts and a decoded traffic feed. |
 | [`//reference_device`](reference_device/) | A known-good **activation-class device** | Worked example of a compliant device (3 preconditions: self-test, `PROPS_WITH_THROTTLE`, `PROPS_ON_FLYING`; GPIO bindings; motor-current ADC). Also the second half of the two-board self-test rig. |
 
 ## Quick start
@@ -17,12 +17,21 @@ Two firmware images, both targeting the **NUCLEO-G071RB** (STM32G071, Cortex-M0+
 ```sh
 bazel build //host_emulator:host_emulator_elf        # or :host_emulator (.hex), :host_emulator_bin
 bazel build //reference_device:reference_device_elf
+bazel run   //host_emulator/tools:apex_host_tui      # curses dashboard for the host emulator (PC side)
 ```
 
 Open the ST-Link VCP at **115200 8N1** and type `help`. The one-command
-conformance pass is `run`: it waits for discovery, then walks
+smoke test is `run`: it waits for discovery, then walks
 STANDBY → PROPS_ON_GND → +throttle → PROPS_ON_FLYING, starts each precondition
 the device binds to a host condition, and on READY enables + triggers it.
+The **conformance verdict** comes from the PC-side
+`example_conformance` walk, a worked example that drives the emulator the way an
+example airframe host does and prints a REQUIRED/RECOMMENDED checklist:
+
+```sh
+bazel run //host_emulator/tools:apex_walk -- example_conformance -v   # exit 0 = PASSED
+```
+
 Each package README documents its pinout, REPL commands, and internals.
 
 ## Two-board rig (host emulator ↔ reference device)
@@ -41,11 +50,12 @@ The REPL/debug consoles need no wiring (USART2 → ST-LINK VCP on each board).
 The user button B1 (PC13, the device's hardware trigger) is **active-low** on
 the Nucleo-64.
 
-**Bring the host up first** (or power-cycle both together). A device that was
-already CONNECTED to a previous host session cannot be re-adopted by a rebooted
-host — the protocol currently has no explicit re-enumeration (tracked
-internally; the device's 5 s silence watchdog is held off by the new host's
-1 Hz `HOST_STATE` broadcast).
+**Power-on order no longer matters** (APEX v1). Both sides beacon their
+supported wire-version range until each has heard the other (proactive mutual
+beaconing), and a freshly booted host runs a `RESET_REQUEST` boot sweep
+(§3.2.13) that re-enumerates any device still holding a stale session from a
+previous host incarnation. Device hot-swaps are arbitrated by the 5 s heartbeat
+watchdog. (Under v0 the host had to come up first — that caveat is retired.)
 
 ## Dependency map
 
@@ -68,6 +78,7 @@ probe-rs, OpenOCD) against the plain `.hex`/`.bin`/`.elf` artifacts.
 
 ```
 host_emulator/       APEX host emulator firmware (App/ = logic, Core/ = Cube-style bring-up)
+host_emulator/tools/ Python curses dashboard for the host emulator (pyserial + stdlib curses)
 reference_device/    Reference activation-class device firmware
 third_party/apex/    BUILD overlay for the @apex protocol library
 third_party/stm32/   BUILD overlays for ST's hal-driver / cmsis-device-g0 / cmsis-core repos

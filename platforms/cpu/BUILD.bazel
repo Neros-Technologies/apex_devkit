@@ -9,3 +9,19 @@ constraint_value(
     constraint_setting = ":mcu",
     visibility = ["//visibility:public"],
 )
+
+# NUCLEO-G491RE variant of the host emulator. Pairs the stm32g491 armclang
+# toolchain with //platforms:stm32g491 during resolution.
+constraint_value(
+    name = "stm32g491",
+    constraint_setting = ":mcu",
+    visibility = ["//visibility:public"],
+)
+
+# NUCLEO-H533RE variant of the host emulator. Pairs the stm32h533 armclang
+# toolchain with //platforms:stm32h533 during resolution.
+constraint_value(
+    name = "stm32h533",
+    constraint_setting = ":mcu",
+    visibility = ["//visibility:public"],
+)

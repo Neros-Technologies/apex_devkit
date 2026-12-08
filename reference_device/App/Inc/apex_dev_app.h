@@ -6,7 +6,7 @@
  * PROPS_WITH_THROTTLE precond gated on connector Pin 3, and a PROPS_ON_FLYING
  * precond gated on Pin 4), validates them as the host walks the flight stages,
  * then accepts ENABLE + TRIGGER. It also samples the motor-current analog line
- * on PA4 (ADC) and logs it. Debug log on the ST-Link VCP (USART3).
+ * on PA4 (ADC) and logs it. Debug log on the ST-Link VCP (USART2).
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */

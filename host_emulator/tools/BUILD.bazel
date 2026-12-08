@@ -1,0 +1,97 @@
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+#
+# PC-side curses dashboard for the APEX host emulator (host Python, not cross-compiled).
+#
+#   bazel run  //host_emulator/tools:apex_host_tui -- --port /dev/cu.usbmodem103
+#   bazel run  //host_emulator/tools:apex_walk -- example_conformance
+#   bazel test //host_emulator/tools:test_apex_codec //host_emulator/tools:test_apex_walk
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@rules_python//python:pip.bzl", "compile_pip_requirements")
+
+package(default_visibility = ["//visibility:public"])
+
+# Frame codec, live model and serial transport, shared by every tool here.
+py_library(
+    name = "apex_host_tools",
+    srcs = [
+        "apex_codec.py",
+        "apex_model.py",
+        "serial_link.py",
+    ],
+    imports = ["."],
+    deps = [
+        "@pypi_apex_devkit//pyserial:pkg",
+    ],
+)
+
+# Walk profiles, shipped as runfiles beside the scripts.
+filegroup(
+    name = "walks",
+    srcs = glob([
+        "walks/*.py",
+        "walks/README.md",
+    ]),
+)
+
+# Conformance-walk DSL + runner.
+py_library(
+    name = "apex_walk_lib",
+    srcs = [
+        "apex_walk.py",
+        "apex_walk_runner.py",
+    ],
+    data = [":walks"],
+    imports = ["."],
+    deps = [":apex_host_tools"],
+)
+
+py_binary(
+    name = "apex_host_tui",
+    srcs = ["apex_host_tui.py"],
+    main = "apex_host_tui.py",
+    deps = [
+        ":apex_host_tools",
+        ":apex_walk_lib",
+    ],
+)
+
+# Headless walk runner: exit 0 PASSED, 1 FAILED/ABORTED, 2 usage.
+py_binary(
+    name = "apex_walk",
+    srcs = ["apex_walk_cli.py"],
+    main = "apex_walk_cli.py",
+    deps = [":apex_walk_lib"],
+)
+
+py_test(
+    name = "test_apex_walk",
+    size = "small",
+    srcs = ["test_apex_walk.py"],
+    data = [":walks"],
+    deps = [":apex_walk_lib"],
+)
+
+py_test(
+    name = "test_apex_codec",
+    size = "small",
+    srcs = ["test_apex_codec.py"],
+    deps = [":apex_host_tools"],
+)
+
+# Runs walks/example_conformance.py end to end against a scripted device.
+py_test(
+    name = "test_example_walk",
+    size = "large",
+    srcs = ["test_example_walk.py"],
+    data = [":walks"],
+    deps = [":apex_walk_lib"],
+)
+
+# `bazel run :requirements_lock.update` re-pins requirements.txt (needs network).
+compile_pip_requirements(
+    name = "requirements_lock",
+    src = "requirements.txt",
+    requirements_txt = "requirements_lock.txt",
+    tags = ["manual"],
+)

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEX Walk Authoring Guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --ground: #f5f7f9;
+  --surface: #ffffff;
+  --surface-2: #eaeff3;
+  --ink: #1a2430;
+  --ink-2: #4d5d6c;
+  --ink-3: #7b8a98;
+  --line: #d6dee6;
+  --accent: #0d7680;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcf0f2;
+  --warn: #a8690f;
+  --warn-soft: #fbefd6;
+  --good: #2f7d4a;
+  --good-soft: #def3e4;
+  --bad: #b3372f;
+  --bad-soft: #f9e1de;
+  --code-ground: #1e2a35;
+  --code-ink: #dfe7ee;
+  --code-kw: #8fd3da;
+  --code-str: #f2c48d;
+  --code-cmt: #8aa0b2;
+  --code-fn: #c9e0a0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #0e1418; --surface: #151d23; --surface-2: #1c262e;
+    --ink: #e4eaef; --ink-2: #a7b4bf; --ink-3: #75848f; --line: #2a3640;
+    --accent: #4fc1cb; --accent-ink: #0b1418; --accent-soft: #143238;
+    --warn: #e1ad4f; --warn-soft: #3a2c12; --good: #6fc48a; --good-soft: #14301e;
+    --bad: #e77f74; --bad-soft: #3b1a17;
+    --code-ground: #0a1014; --code-ink: #d6dfe6;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #0e1418; --surface: #151d23; --surface-2: #1c262e;
+  --ink: #e4eaef; --ink-2: #a7b4bf; --ink-3: #75848f; --line: #2a3640;
+  --accent: #4fc1cb; --accent-ink: #0b1418; --accent-soft: #143238;
+  --warn: #e1ad4f; --warn-soft: #3a2c12; --good: #6fc48a; --good-soft: #14301e;
+  --bad: #e77f74; --bad-soft: #3b1a17;
+  --code-ground: #0a1014; --code-ink: #d6dfe6;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--ground); color: var(--ink);
+  font: 16px/1.55 "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  padding-inline: 16px; padding-block: 0 64px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
+@media (max-width: 860px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; } nav.toc { display: none; } }
+header.hero { grid-column: 1 / -1; padding-block: 40px 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.eyebrow { font: 500 12px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(30px, 4.4vw, 42px); line-height: 1.1; margin: 10px 0 12px; font-weight: 600; text-wrap: balance; letter-spacing: -.01em; }
+.lede { max-width: 62ch; color: var(--ink-2); font-size: 17px; margin: 0; }
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; padding-top: 28px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--line); }
+nav.toc li a { display: block; padding: 6px 0 6px 14px; color: var(--ink-2); text-decoration: none; font-size: 14px; border-left: 2px solid transparent; margin-left: -1px; }
+nav.toc li a:hover, nav.toc li a:focus-visible { color: var(--accent); border-left-color: var(--accent); outline: none; }
+nav.toc .n { font: 500 11px "IBM Plex Mono", monospace; color: var(--ink-3); margin-right: 8px; }
+main { min-width: 0; padding-top: 28px; }
+section { margin-bottom: 44px; }
+h2 { font-size: 22px; font-weight: 600; margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; text-wrap: balance; }
+h2 .n { font: 500 13px "IBM Plex Mono", monospace; color: var(--accent); background: var(--accent-soft); padding: 3px 8px; border-radius: 4px; }
+h3 { font-size: 16px; font-weight: 600; margin: 24px 0 8px; color: var(--ink); }
+p { max-width: 68ch; margin: 0 0 12px; }
+p.note { color: var(--ink-2); font-size: 15px; }
+a { color: var(--accent); }
+code { font: 500 .92em "IBM Plex Mono", ui-monospace, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
+pre { margin: 12px 0 16px; background: var(--code-ground); color: var(--code-ink); border-radius: 6px; padding: 14px 16px; overflow-x: auto; font: 13.5px/1.55 "IBM Plex Mono", ui-monospace, monospace; }
+pre code { background: none; padding: 0; font: inherit; color: inherit; }
+.k { color: var(--code-kw); } .s { color: var(--code-str); } .c { color: var(--code-cmt); font-style: italic; } .f { color: var(--code-fn); }
+.tablewrap { overflow-x: auto; margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 10px 14px; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font: 500 12px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+td.wrapcode code { white-space: normal; }
+.num { font-variant-numeric: tabular-nums; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 14px 0 6px; }
+@media (max-width: 700px) { .grid3 { grid-template-columns: minmax(0, 1fr); } }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.rule b { display: block; font-weight: 600; margin-bottom: 4px; }
+.rule span { color: var(--ink-2); font-size: 14.5px; }
+.pill { display: inline-block; font: 600 12px/1 "IBM Plex Mono", monospace; letter-spacing: .06em; padding: 4px 8px; border-radius: 4px; }
+.pill.good { color: var(--good); background: var(--good-soft); }
+.pill.bad { color: var(--bad); background: var(--bad-soft); }
+.pill.warn { color: var(--warn); background: var(--warn-soft); }
+.callout { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 12px 0 16px; font-size: 15px; max-width: 72ch; }
+.callout.info { border-left-color: var(--accent); background: var(--accent-soft); }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 14px; }
+.flow .step { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font: 500 13px "IBM Plex Mono", monospace; }
+.flow .arrow { color: var(--ink-3); }
+ul.tips { padding-left: 20px; max-width: 72ch; } ul.tips li { margin-bottom: 8px; }
+footer { color: var(--ink-3); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">APEX host emulator · tools/walks</div>
+    <h1>Writing a conformance walk</h1>
+    <p class="lede">A walk is a short Python file that drives the host emulator through a scripted sequence of flight stages, throttle and device commands, and checks what the device under test does. Drop it in <code>host_emulator/tools/walks/</code> and it appears in the dashboard menu.</p>
+  </header>
+
+  <nav class="toc" aria-label="Contents">
+    <ol>
+      <li><a href="#shape"><span class="n">1</span>The shape of a walk file</a></li>
+      <li><a href="#run"><span class="n">2</span>Running a walk</a></li>
+      <li><a href="#keywords"><span class="n">3</span>Keywords</a></li>
+      <li><a href="#host"><span class="n">4</span>Host targets</a></li>
+      <li><a href="#device"><span class="n">5</span>Device readables</a></li>
+      <li><a href="#conditions"><span class="n">6</span>Conditions</a></li>
+      <li><a href="#outcomes"><span class="n">7</span>Outcomes</a></li>
+      <li><a href="#tips"><span class="n">8</span>Tips</a></li>
+      <li><a href="#example"><span class="n">9</span>Example conformance walk</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <section id="shape">
+      <h2><span class="n">1</span>The shape of a walk file</h2>
+<pre><code><span class="s">"""Ground, throttle up, fly; enable and fire the first device."""</span>
+<span class="k">from</span> apex_walk <span class="k">import</span> *
+
+
+<span class="k">def</span> <span class="f">walk</span>():
+    <span class="f">wait_for_device</span>(timeout=<span class="num">15</span>)
+    <span class="f">set</span>(host.stage, Stage.GND)
+    <span class="f">sleep</span>(<span class="num">30</span>)
+    <span class="f">set</span>(host.throttle, <span class="num">60</span>)
+    <span class="f">sleep</span>(<span class="num">10</span>)
+    <span class="f">set</span>(host.stage, Stage.FLYING)
+    <span class="f">wait_until</span>(device.state == DeviceState.READY, timeout=<span class="num">6</span>)
+    <span class="f">enable</span>(device)
+    <span class="f">wait_until</span>(device.state == DeviceState.ENABLED, timeout=<span class="num">6</span>)
+    <span class="f">trigger</span>(device)
+    <span class="f">expect</span>(device.state != DeviceState.FAULT, <span class="s">"device faulted after TRIGGER"</span>)</code></pre>
+      <div class="grid3">
+        <div class="rule"><b>Start with a docstring</b><span>Its first line is the description shown next to the walk in the menu.</span></div>
+        <div class="rule"><b><code>from apex_walk import *</code></b><span>Brings in every keyword, target and enum on this page.</span></div>
+        <div class="rule"><b>Steps go inside <code>def walk():</code></b><span>The file is imported when you pick it; only <code>walk()</code> runs. Keep module level to imports and constants.</span></div>
+      </div>
+      <p class="note">Save it as <code>&lt;name&gt;.py</code> in the walks directory. Files starting with <code>_</code> are hidden from the menu; <code>_template.py</code> is a copy-ready starting point.</p>
+    </section>
+
+    <section id="run">
+      <h2><span class="n">2</span>Running a walk</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Where</th><th>How</th></tr></thead>
+        <tbody>
+          <tr><td>Dashboard</td><td><code>AUTOMATION › conformance walk</code>, pick the profile. The state panel shows the current step with a countdown, then the result. <code>a</code> aborts.</td></tr>
+          <tr><td>Any file</td><td>Same submenu, <code>run from path...</code>, then a path or a bare stem.</td></tr>
+          <tr><td>Extra directory</td><td><code>--walks-dir DIR</code> on either command; repeat it for several directories.</td></tr>
+          <tr><td>Headless</td><td class="wrapcode"><code>bazel run //host_emulator/tools:apex_walk -- &lt;stem or path&gt; [-v | -q]</code><br>Exit <span class="num">0</span> PASSED, <span class="num">1</span> FAILED or ABORTED, <span class="num">2</span> usage.</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">Every step is written to the traffic feed and the session log as a <code>[walk]</code> line, so a finished walk can be replayed later with <code>--replay logdump</code>.</p>
+    </section>
+
+    <section id="keywords">
+      <h2><span class="n">3</span>Keywords</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Keyword</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>set(target, value)</code></td><td>Sends the REPL command for a <code>host.*</code> target, then waits up to 1.5 s for the board's <code>#ST</code> echo to confirm the new value. Fails the walk if it never reads back. Skips the wait when the value is already current.</td></tr>
+          <tr><td><code>sleep(seconds)</code></td><td>Pauses. The panel counts it down; abort interrupts it.</td></tr>
+          <tr><td><code>wait_until(condition, timeout)</code></td><td>Polls a condition every 50 ms and fails the walk when <code>timeout</code> seconds pass first. The failure message includes the value actually seen.</td></tr>
+          <tr><td><code>wait_for_device(timeout=15)</code></td><td>Waits for a device to reach CONNECTED and returns its id. <code>wait_for_device(15, dev_id=3)</code> waits for one specific id. <code>wait_for_device(15, since=now())</code> waits for a session that connected <em>after</em> the mark (use after <code>reenumerate</code>, when the old id is still CONNECTED in the model); <code>exclude=[2]</code> ignores ids.</td></tr>
+          <tr><td><code>expect(condition, "message")</code></td><td>Checks once, immediately. Fails the walk with your message if false.</td></tr>
+          <tr><td><code>enable(device)</code><br><code>disable(device)</code><br><code>trigger(device)</code></td><td>Sends the activation command to the device. Follow with <code>wait_until(...)</code> to confirm the state change.</td></tr>
+          <tr><td><code>start_precondition(device, index)</code></td><td>Sends START_PRECONDITION for precondition <code>index</code> (0..15).</td></tr>
+          <tr><td><code>reenumerate()</code><br><code>reenumerate(device)</code></td><td>Sends RESET_REQUEST bus-wide (<code>"all"</code>, the default) or to one device. The device must drop its session and re-discover; it comes back under a <b>new</b> id.</td></tr>
+          <tr><td><code>display_info(device, chars, banners)</code></td><td>Sends HOST_DISPLAY_INFO with an explicit <code>char_limit</code> / banner count (the airframe host uses 10 / 1).</td></tr>
+          <tr><td><code>name_request(device, bytes_allocated=32)</code></td><td>Sends NAME_REQUEST.</td></tr>
+          <tr><td><code>check(cond, "id", "message", level=REQUIRED, ref="…")</code></td><td><b>Soft</b> assertion: records PASS / FAIL (or WARN for <code>RECOMMENDED</code>) and keeps going. <code>cond</code> is a condition or a plain bool. Any failed REQUIRED check makes the walk FAILED when it ends. Returns the outcome.</td></tr>
+          <tr><td><code>check_until(cond, timeout, "id", …)</code></td><td>Soft <code>wait_until</code>: PASS as soon as the condition holds, FAIL/WARN when <code>timeout</code> passes first. Never aborts the walk.</td></tr>
+          <tr><td><code>now()</code></td><td>A time mark for <code>since=</code> arguments: the wall time of the last record the model ingested (the recorded time in replay).</td></tr>
+          <tr><td><code>frames(direction, tt, msg, dev, since)</code></td><td>Decoded frames after <code>since</code>: <code>frames("rx", tt=1, msg=1, since=t)</code> = DEVICE_INFO frames. Each has <code>.t .dir .pv .tt .dev .msg .payload .summary</code>. <code>frame_count(...)</code> is the same query as a readable, for <code>check_until(frame_count(...) &gt;= 1, …)</code>.</td></tr>
+          <tr><td><code>stats(device, since)</code></td><td>Measurements since the mark: <code>status_count</code>, <code>status_gap_max</code>, <code>rx_gap_max</code>, <code>fault_or</code>, <code>states</code>, <code>statuses</code>, <code>display_count/targets/maxlen/min_interval</code>, <code>acks</code> (paired COMMAND→ACK with <code>.latency_ms .result .state</code>), <code>ack_latency_max_ms</code>, <code>cap_count</code>, <code>config_ack_count</code>.</td></tr>
+          <tr><td><code>log("text")</code></td><td>Writes a <code>[walk]</code> line without counting as a step.</td></tr>
+          <tr><td><code>send("raw repl command")</code></td><td>Escape hatch: any REPL line, sent verbatim.</td></tr>
+          <tr><td><code>value(readable)</code></td><td>Reads a plain Python value, for arithmetic or an <code>if</code>.</td></tr>
+          <tr><td><code>fail("message")</code></td><td>Fails the walk unconditionally.</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">Device commands and <code>send()</code> settle for 0.2 s and do not wait for an ACK. The STATUS frame that follows is what <code>wait_until</code> observes.</p>
+    </section>
+
+    <section id="host">
+      <h2><span class="n">4</span>Host targets — what <code>set()</code> can drive</h2>
+      <p>All targets live on <code>host</code>. Each maps to one REPL command and reads back from the host model, so every target can also be used in a condition.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Target</th><th>Values</th><th>REPL command</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>host.stage</code></td><td class="wrapcode"><code>Stage.STANDBY</code> <code>Stage.GND</code> <code>Stage.THROTTLE</code> <code>Stage.FLYING</code></td><td><code>stage &lt;x&gt;</code></td><td>Composite preset, see below. Clears GPIO overrides.</td></tr>
+          <tr><td><code>host.throttle</code></td><td><code>0</code>..<code>100</code></td><td><code>throttle &lt;pct&gt;</code></td><td>Percent. Local to the host model; not on the wire.</td></tr>
+          <tr><td><code>host.flight_state</code></td><td class="wrapcode"><code>FlightState.UNKNOWN</code> <code>STANDBY</code> <code>PROPS_ON_GND</code> <code>PROPS_ON_FLYING</code> <code>FAULT</code></td><td><code>flight &lt;x&gt;</code></td><td>Raw HOST_STATE broadcast. <code>GND</code> and <code>FLYING</code> are aliases.</td></tr>
+          <tr><td><code>host.armed</code></td><td><code>True</code> / <code>False</code></td><td><code>arm</code> / <code>disarm</code></td><td></td></tr>
+          <tr><td><code>host.power</code></td><td><code>0</code>..<code>60000</code></td><td><code>power &lt;W&gt;</code></td><td>Emulated motor draw; drives the current-sense DAC.</td></tr>
+          <tr><td><code>host.auto_fire</code></td><td><code>True</code> / <code>False</code></td><td><code>auto on</code> / <code>auto off</code></td><td>Autonomous START_PRECONDITION when a host condition is met.</td></tr>
+          <tr><td><code>host.gpio[3]</code><br><code>host.gpio[4]</code></td><td><code>0</code> / <code>1</code></td><td><code>gpio &lt;pin&gt; &lt;level&gt;</code></td><td>Manual override of a connector line. There is no "auto" value; the next <code>stage</code> clears it.</td></tr>
+          <tr><td><code>host.aout</code></td><td class="wrapcode"><code>0</code>..<code>3300</code> mV, <code>"auto"</code>, <code>("raw", 0..4095)</code></td><td class="wrapcode"><code>aout &lt;mV&gt;</code> / <code>aout auto</code> / <code>aout raw &lt;n&gt;</code></td><td>Motor-current analog line.</td></tr>
+          <tr><td><code>host.airframe</code></td><td class="wrapcode"><code>True</code> / <code>False</code></td><td class="wrapcode"><code>airframe on</code> / <code>airframe off</code></td><td>airframe host profile: interfaces I2C|GPIO|CVBS, PROVISIONAL + PHYS_REQUEST discovery, HOST_DISPLAY_INFO 10/1, one START_PRECONDITION per binding per session, pins driven while armed and the precondition is Running/Valid. Takes effect at the next (re-)discovery.</td></tr>
+          <tr><td><code>host.hb</code></td><td class="wrapcode"><code>True</code> / <code>False</code></td><td class="wrapcode"><code>hb on</code> / <code>hb off</code></td><td>Host heartbeat: the 1 Hz HOST_STATE broadcast. <code>False</code> silences the host so the device's 5 s watchdog can be observed.</td></tr>
+          <tr><td><code>host.warn</code></td><td class="wrapcode"><code>0</code>..<code>255</code></td><td class="wrapcode"><code>warn &lt;hex&gt;</code></td><td>HOST_STATE warnings bitfield (bit 0 = RC_LINK_LOSS).</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>What each stage sets</h3>
+      <div class="tablewrap"><table class="num">
+        <thead><tr><th>Stage</th><th>armed</th><th>throttle</th><th>power</th><th>flight_state</th></tr></thead>
+        <tbody>
+          <tr><td><code>STANDBY</code></td><td>off</td><td>0</td><td>0 W</td><td>STANDBY</td></tr>
+          <tr><td><code>GND</code></td><td>on</td><td>0</td><td>50 W</td><td>PROPS_ON_GND</td></tr>
+          <tr><td><code>THROTTLE</code></td><td>on</td><td>60 if it was 0</td><td>250 W</td><td>PROPS_ON_GND</td></tr>
+          <tr><td><code>FLYING</code></td><td>on</td><td>60 if it was 0</td><td>500 W</td><td>PROPS_ON_FLYING</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note"><code>host.stage</code> reads back as the stage inferred from armed, throttle and flight state, so <code>wait_until(host.stage == Stage.FLYING, 2)</code> works alongside <code>expect(host.throttle &gt;= 60)</code>.</p>
+    </section>
+
+    <section id="device">
+      <h2><span class="n">5</span>Device readables — what you can wait for</h2>
+      <p><code>device</code> is the first CONNECTED device, resolved each time a keyword runs. <code>device(2)</code> names an explicit id.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Readable</th><th>Type</th><th>Values</th></tr></thead>
+        <tbody>
+          <tr><td><code>device.state</code></td><td><code>DeviceState</code></td><td class="wrapcode"><code>STANDBY</code> <code>VALIDATING</code> <code>READY</code> <code>ENABLING</code> <code>ENABLED</code> <code>DISABLING</code> <code>EXECUTING</code> <code>EXHAUSTED</code> <code>FAULT</code></td></tr>
+          <tr><td><code>device.status</code></td><td><code>Lifecycle</code></td><td class="wrapcode"><code>PROVISIONAL</code> <code>CONNECTED</code> <code>EXPENDED</code> <code>FAULT</code> <code>UNKNOWN</code> — the host-side lifecycle</td></tr>
+          <tr><td><code>device.precond[i]</code></td><td><code>Precond</code></td><td class="wrapcode"><code>NOT_STARTED</code> <code>RUNNING</code> <code>VALID</code> <code>FAILED</code>; <code>None</code> if index <code>i</code> is unknown</td></tr>
+          <tr><td><code>device.remaining</code></td><td>int</td><td>Activations remaining; <code>255</code> means unlimited</td></tr>
+          <tr><td><code>device.fault</code></td><td>int</td><td>STATUS fault bitfield, <code>0</code> when clear</td></tr>
+          <tr><td><code>device.name</code></td><td>str</td><td>From NAME_REPLY, if the device sent one</td></tr>
+          <tr><td><code>device.last_trigger</code></td><td>int</td><td>STATUS <code>last_trigger_source</code>; <code>255</code> = none</td></tr>
+          <tr><td><code>device.mass</code></td><td>int</td><td>Mass in grams from DEVICE_INFO / PHYS_INFO</td></tr>
+          <tr><td><code>device.id</code></td><td>int</td><td>The resolved device id</td></tr>
+          <tr><td><code>device.cap</code></td><td><code>Capability</code> or <code>None</code></td><td>Parsed CAPABILITY: <code>.n_precond .trig .gpio .gpio_trig .hostcond .enable_ms .disable_ms</code> (read with <code>value()</code>)</td></tr>
+          <tr><td><code>device.info</code></td><td><code>InfoObs</code> or <code>None</code></td><td>The DEVICE_INFO burst that produced this id: <code>.t_first .n .cls_tt .iface .cv_min .cv_max .mass .beacon_before</code></td></tr>
+          <tr><td><code>device.obs</code></td><td><code>DevObs</code></td><td>Raw observations: <code>.attached_t .connected_t .prov .phys_req_tx .phys_info_rx .config_ack .cap_t .fault_or …</code> (prefer <code>stats()</code>)</td></tr>
+          <tr><td><code>device.connected_t</code></td><td>float</td><td>When this session reached CONNECTED</td></tr>
+          <tr><td><code>device.ack_count(Command.X, since)</code></td><td>int</td><td>ACKs paired with COMMAND <code>X</code> sent after the mark</td></tr>
+          <tr><td><code>device.last_ack(Command.X, since)</code></td><td><code>AckObs</code> or <code>None</code></td><td><code>.latency_ms .result .state .t_cmd .t_ack</code></td></tr>
+          <tr><td><code>device.orphan_count(Command.X, since)</code></td><td>int</td><td>ACKs that no outstanding COMMAND explains (duplicates)</td></tr>
+          <tr><td><code>device.status_count(since)</code></td><td>int</td><td>STATUS frames after the mark</td></tr>
+          <tr><td><code>device.states_seen(since)</code></td><td>set</td><td>Every activation state reported after the mark (catches a brief EXECUTING)</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">Enums for the wire values: <code>Command</code>, <code>AckResult</code>, <code>HostCond</code>, <code>TrigCat</code>, <code>FaultBit</code>, <code>Iface</code>.</p>
+      <div class="flow" aria-label="Typical activation sequence">
+        <span class="step">STANDBY</span><span class="arrow">→</span>
+        <span class="step">VALIDATING</span><span class="arrow">→</span>
+        <span class="step">READY</span><span class="arrow">→ enable →</span>
+        <span class="step">ENABLED</span><span class="arrow">→ trigger →</span>
+        <span class="step">EXECUTING</span><span class="arrow">→</span>
+        <span class="step">EXHAUSTED</span>
+      </div>
+    </section>
+
+    <section id="conditions">
+      <h2><span class="n">6</span>Conditions</h2>
+      <p>Comparing a readable builds a <b>condition</b> that is evaluated later by <code>wait_until</code> or <code>expect</code>:</p>
+<pre><code>device.state == DeviceState.READY
+host.throttle &gt;= <span class="num">60</span>
+device.precond[<span class="num">0</span>].<span class="f">is_in</span>(Precond.VALID, Precond.RUNNING)</code></pre>
+      <p>Operators: <code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> and <code>.is_in(...)</code>. Combine with <code>&amp;</code> (and), <code>|</code> (or), <code>~</code> (not):</p>
+<pre><code><span class="f">wait_until</span>((device.state == DeviceState.READY) &amp; (device.fault == <span class="num">0</span>), timeout=<span class="num">6</span>)
+<span class="f">expect</span>(~(device.status == Lifecycle.FAULT), <span class="s">"device dropped to FAULT"</span>)</code></pre>
+      <div class="callout">A condition is not a boolean. <code>if device.state == DeviceState.READY:</code> raises an error. Use <code>value()</code> when you need a plain value:</div>
+<pre><code><span class="k">if</span> <span class="f">value</span>(device.remaining) == <span class="num">1</span>:
+    <span class="f">log</span>(<span class="s">"last activation"</span>)</code></pre>
+    </section>
+
+    <section id="outcomes">
+      <h2><span class="n">7</span>Outcomes</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Result</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill good">PASSED</span></td><td><code>walk()</code> returned and no REQUIRED <code>check</code> failed.</td></tr>
+          <tr><td><span class="pill bad">FAILED</span></td><td>A <code>wait_until</code> timed out, an <code>expect</code> or <code>fail</code> fired, a <code>set</code> did not read back, a device was missing, the profile raised any other exception (reported with its type and message), or <code>walk()</code> returned with at least one failed REQUIRED check.</td></tr>
+          <tr><td><span class="pill warn">ABORTED</span></td><td><code>a</code> in the dashboard, Ctrl-C headlessly, or quitting mid-walk.</td></tr>
+        </tbody>
+      </table></div>
+      <p>The summary line names the step and what was seen:</p>
+<pre><code>[walk] FAILED my_walk at step 4 (wait_until device.state == READY (&lt;= 6s)):
+       timeout after 6 s waiting for device.state == READY (now VALIDATING)</code></pre>
+      <h3>Checks and the report</h3>
+      <p><code>check()</code> / <code>check_until()</code> write one line each as they run, and the runner prints a report before the verdict, whatever the outcome:</p>
+<pre><code>[walk] CHECK PASS disc.config_ack_once: CONFIG_ACK sent exactly once (got 1) (Core §3.2.6 'exactly once')
+[walk] CHECK FAIL neg.enable.result: result ACCEPTED (expected REJECT_WRONG_STATE) (Activation §3 ...)
+[walk] CHECK WARN steady.display_len: DISPLAY_TEXT within the host's 10-char limit (longest 14) (...)
+...
+[walk] REPORT example_conformance: 74 checks - required 60 pass / 1 FAIL, recommended 12 pass / 1 warn
+[walk]   FAIL neg.enable.result: result ACCEPTED (expected REJECT_WRONG_STATE) (...)
+[walk]   WARN steady.display_len: ...
+[walk] FAILED example_conformance  212 steps in 118.3 s: 1 required check(s) failed: neg.enable.result</code></pre>
+      <p class="note">The dashboard's state panel shows the running counts (<code>checks 60 ok / 1 FAIL / 1 warn</code>). Checks are not steps, so they do not advance the step counter.</p>
+    </section>
+
+    <section id="tips">
+      <h2><span class="n">8</span>Tips</h2>
+      <ul class="tips">
+        <li><code>set</code> shadows Python's builtin inside a walk file. Use <code>{}</code> or <code>list(...)</code> if you need a real collection.</li>
+        <li>Enum names match the protocol: <code>DeviceState.READY</code>, <code>FlightState.PROPS_ON_FLYING</code>, <code>Precond.VALID</code>.</li>
+        <li>Loops and helper functions are fine; it is ordinary Python:</li>
+      </ul>
+<pre><code><span class="k">def</span> <span class="f">spool</span>(pct, dwell):
+    <span class="f">set</span>(host.throttle, pct)
+    <span class="f">sleep</span>(dwell)
+
+<span class="k">def</span> <span class="f">walk</span>():
+    <span class="f">wait_for_device</span>()
+    <span class="f">set</span>(host.stage, Stage.GND)
+    <span class="k">for</span> pct <span class="k">in</span> (<span class="num">20</span>, <span class="num">40</span>, <span class="num">60</span>):
+        <span class="f">spool</span>(pct, <span class="num">5</span>)
+    <span class="f">set</span>(host.stage, Stage.FLYING)</code></pre>
+      <ul class="tips">
+        <li>With <code>--no-mon</code> (firmware without monitor mode) <code>set()</code> cannot verify readback and settles for 0.2 s instead.</li>
+        <li>Timeouts are your assertions. Give <code>wait_until</code> the longest time the device is allowed to take, not the time you expect it to take.</li>
+      </ul>
+    </section>
+
+    <section id="example">
+      <h2><span class="n">9</span>The bundled Example conformance walk</h2>
+      <p><code>example_conformance.py</code> is the walk to run before claiming a device works with an airframe. It puts the emulator into the airframe host profile (<code>host.airframe</code>), forces a clean re-discovery and then checks, phase by phase, what the production airframe host relies on:</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Phase</th><th>What is exercised</th><th>REQUIRED checks (abridged)</th></tr></thead>
+        <tbody>
+          <tr><td>1 discovery</td><td>beacon → DEVICE_INFO → ACK_PROVISIONAL → PHYS_REQUEST → PHYS_ACK(OK) → CONFIG_ACK → CAPABILITY</td><td>beacon before DEVICE_INFO; class ACTIVATION; mass ≠ 0; class version includes 1; interfaces ⊆ I2C|GPIO|CVBS (USB is rejected by the host); survives the PROVISIONAL phase; CONFIG_ACK exactly once with the right id; CAPABILITY exactly once, well-formed, with a HOST_COMMAND trigger source</td></tr>
+          <tr><td>2 steady state</td><td>6 s in STANDBY</td><td>STATUS ≥ 1 Hz; never silent &gt; 1 s; reserved fault bits zero; DISPLAY_TEXT only to targets 0x00-0x0F / 0xF0 at ≤ 5 Hz</td></tr>
+          <tr><td>3 rejections</td><td>SET_ENABLED, TRIGGER, bad START index while STANDBY</td><td>one ACK each ≤ 300 ms with REJECT_WRONG_STATE / REJECT_BAD_INDEX; state unchanged; no fault</td></tr>
+          <tr><td>4 preconditions</td><td>GND → THROTTLE → FLYING, one START per binding, as the host does</td><td>each START ACCEPTED; each precondition leaves NotStarted; READY; preconditions stay latched when the host condition drops</td></tr>
+          <tr><td>5 command policy</td><td>SET_ENABLED, a duplicate SET_ENABLED, SET_DISABLED, TRIGGER while READY, two back-to-back TRIGGERs, hardware trigger via the pin if declared</td><td>ACCEPTED once; ENABLED within 2 × <code>enable_time_ms</code>; duplicates answered once and never fault; remaining decrements; <code>last_trigger_source</code> set</td></tr>
+          <tr><td>6 robustness</td><td>disarm, HOST_STATE FAULT / UNKNOWN, RC_LINK_LOSS warning</td><td>STATUS keeps flowing, no fault, session still up (FAULT/UNKNOWN cases are RECOMMENDED: the host never sends them)</td></tr>
+          <tr><td>7 recovery</td><td>RESET_REQUEST; then host silence</td><td>re-discovers within 2 s of RESET_REQUEST with a fresh beacon, CAPABILITY re-sent, <code>activations_remaining</code> preserved; re-discovers within 7 s of the last HOST_STATE when the host goes quiet (the host FAULTs the slot at 5 s)</td></tr>
+          <tr><td>8 exhaustion</td><td>remaining activations fired (if ≤ 3)</td><td>EXHAUSTED reported; host lifecycle EXPENDED</td></tr>
+        </tbody>
+      </table></div>
+      <p>RECOMMENDED checks (warnings) cover PHYS_INFO support, OSD text ≤ 10 chars, sub-second CAPABILITY/CONNECT timing, host conditions the host can evaluate, and similar. Not covered: baud changes, multi-class devices, non-activation classes, HOVER/ALT/GPS conditions (proxied), the Pin 9 power cycle, real RC switches, malformed-frame injection.</p>
+<pre><code>bazel run //host_emulator/tools:apex_walk -- example_conformance -v            <span class="c"># live, ~2 min</span>
+bazel run //host_emulator/tools:apex_walk -- example_conformance --replay logdump   <span class="c"># re-check a recorded session</span>
+bazel test //host_emulator/tools:test_example_walk                              <span class="c"># the walk against a scripted device</span></code></pre>
+      <p class="note">It needs firmware with the <code>airframe</code> / <code>hb</code> / <code>warn</code> / <code>rstreq</code> commands (the first <code>set(host.airframe, True)</code> fails fast otherwise).</p>
+    </section>
+
+    <footer>Plain-text version: <code>README.md</code> in this directory.</footer>
+  </main>
+</div>
+</body>
+</html>
