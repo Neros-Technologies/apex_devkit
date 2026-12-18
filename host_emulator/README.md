@@ -58,9 +58,10 @@ bazel build //host_emulator:host_emulator_g491       # .hex  (NUCLEO-G491RE)
 bazel build //host_emulator:host_emulator_g491_bin   # .bin
 ```
 
-The reference device stays G071-only, so a mixed rig (G491 host emulator + G071
-reference device) is a supported pairing — verified end-to-end in
-hardware-in-the-loop (discovery → CONFIG → full activation walk).
+The reference device builds for the G071 and the H533 (not the G491), so a
+mixed rig (G491 host emulator + G071 reference device) is a supported pairing —
+verified end-to-end in hardware-in-the-loop (discovery → CONFIG → full
+activation walk).
 
 ### NUCLEO-H533RE variant
 
@@ -79,7 +80,9 @@ bazel build //host_emulator:host_emulator_h533_bin   # .bin
 **The Arduino-header landing is the same (D0/D1 UART, D3/D4 Pin 3/4, D13 LED),
 but the MCU pins behind D0/D1 and the DAC pin differ — see the wiring table
 below.** Verified on hardware: 240 MHz boot, VCP REPL, monitor mode
-(`#MON on board=H533`), GPDMA RX rings, DAC and GPIO commands.
+(`#MON on board=H533`), GPDMA RX rings, DAC and GPIO commands, and the full
+`example_conformance` walk against an H533 reference device
+(`//reference_device:reference_device_h533`).
 
 Flashing with STM32CubeProgrammer works as usual
 (`STM32_Programmer_CLI -c port=SWD mode=UR -w host_emulator_h533.hex -v -rst`).
@@ -168,6 +171,7 @@ osd [dev]                             show latest OSD strings pushed via DISPLAY
 diag [on|off]                         link diagnostics: one-shot snapshot, or toggle the 2 s auto-print (default off)
 mon <on|off|status> | mon mask <hex>  machine-readable frame/state monitor for the PC dashboard (see below)
 auto <on|off>                         autonomous host-condition firing (default on)
+retx <on|off>                         re-send a COMMAND whose ACK is lost: 300 ms, 3 attempts (default on)
 status                                host model + discovered devices
 run [dev]                             hands-free full-stage conformance walk
 reset                                 back to STANDBY / disarmed (also hb on, warn 0)
@@ -273,7 +277,7 @@ emulator into monitor mode and shows, side by side:
 
 ```sh
 # Via Bazel (hermetic Python + pinned pyserial; nothing to install):
-bazel run //host_emulator/tools:apex_host_tui                    # auto-detects the ST-Link VCP
+bazel run //host_emulator/tools:apex_host_tui                    # auto-detects the ST-Link VCP (see below for two boards)
 bazel run //host_emulator/tools:apex_host_tui -- --port /dev/cu.usbmodem1103
 bazel run //host_emulator/tools:apex_host_tui -- --replay logdump --speed 4   # newest session, no hardware
 
@@ -284,6 +288,13 @@ python3 tools/apex_host_tui.py
 
 The console program itself — every function, flag, and key — is documented in
 [`tools/apex_host_tui_README.md`](tools/apex_host_tui_README.md).
+
+With **two boards plugged in** (host emulator + reference device) there are two
+ST-Link VCPs. Without `--port`, the tools ask each board what it is (`mon
+status`: the reference device answers `role=device`, the emulator does not)
+and take the host; the device dashboard
+([`reference_device/tools`](../reference_device/README.md#curses-dashboard-tools))
+takes the other. Pass `--port` to choose explicitly.
 
 Every live session is logged to `logdump/apex_host_<YYYYmmdd-HHMMSS>.log`
 (git-ignored), so runs accumulate and any of them can be replayed later:

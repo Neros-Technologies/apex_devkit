@@ -1,0 +1,75 @@
+# Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
+#
+# PC-side tools for the APEX reference device: curses dashboard and device-side
+# walk runner, built on //host_emulator/tools.
+#
+#   bazel run  //reference_device/tools:apex_device_tui -- --port /dev/ttyACM0
+#   bazel run  //reference_device/tools:apex_device_walk -- host_conformance
+#   bazel test //reference_device/tools:all
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# Device monitor records (#DS / #CFG / #PRE / #AN) on top of the shared model.
+py_library(
+    name = "apex_device_tools",
+    srcs = ["apex_device_model.py"],
+    imports = ["."],
+    deps = ["//host_emulator/tools:apex_host_tools"],
+)
+
+py_binary(
+    name = "apex_device_tui",
+    srcs = ["apex_device_tui.py"],
+    main = "apex_device_tui.py",
+    deps = [
+        ":apex_device_tools",
+        "//host_emulator/tools:apex_host_tui_lib",
+    ],
+)
+
+py_test(
+    name = "test_apex_device_model",
+    size = "small",
+    srcs = ["test_apex_device_model.py"],
+    deps = [":apex_device_tools"],
+)
+
+# Device-side walk profiles, shipped as runfiles beside the scripts.
+filegroup(
+    name = "walks",
+    srcs = glob([
+        "walks/*.py",
+        "walks/README.md",
+    ]),
+)
+
+# Keyword library for device-side walks (the reference device tests a host).
+py_library(
+    name = "apex_device_walk_lib",
+    srcs = ["apex_device_walk.py"],
+    data = [":walks"],
+    imports = ["."],
+    deps = [
+        ":apex_device_tools",
+        "//host_emulator/tools:apex_walk_lib",
+    ],
+)
+
+# Headless device-side walk runner: exit 0 PASSED, 1 FAILED/ABORTED, 2 usage.
+py_binary(
+    name = "apex_device_walk",
+    srcs = ["apex_device_walk_cli.py"],
+    main = "apex_device_walk_cli.py",
+    deps = [":apex_device_walk_lib"],
+)
+
+# Runs walks/host_conformance.py end to end against a scripted device + host.
+py_test(
+    name = "test_host_walk",
+    size = "large",
+    srcs = ["test_host_walk.py"],
+    data = [":walks"],
+    deps = [":apex_device_walk_lib"],
+)

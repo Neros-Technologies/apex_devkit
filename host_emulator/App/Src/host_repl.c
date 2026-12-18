@@ -102,6 +102,7 @@ static void print_help(void)
   vcp("  mon <on|off|status>        machine-readable frame/state monitor\r\n"
       "  mon mask <hex>             traffic_type bitmask for #RX/#TX (ff=all)\r\n");
   vcp("  auto <on|off>              autonomous host-condition firing\r\n");
+  vcp("  retx <on|off>              re-send a COMMAND whose ACK is lost (300 ms, 3 attempts)\r\n");
   vcp("  run [dev]                  hands-free full-stage walk\r\n"
       "  reset                      back to STANDBY / disarmed\r\n");
 }
@@ -183,9 +184,10 @@ static void print_status(void)
       s_throttle_pct,
       flight_state_name(s_flight_state),
       s_auto ? "on" : "off");
-  vcp("profile: airframe=%s hb=%s warn=0x%02x ifaces=0x%02x provisional=%u\r\n",
+  vcp("profile: airframe=%s hb=%s warn=0x%02x ifaces=0x%02x provisional=%u retx=%s\r\n",
       s_airframe ? "on" : "off", s_hb ? "on" : "off", s_warn,
-      s_host.cfg.supported_interfaces, s_host.cfg.run_phys_provisional ? 1u : 0u);
+      s_host.cfg.supported_interfaces, s_host.cfg.run_phys_provisional ? 1u : 0u,
+      s_retx ? "on" : "off");
   vcp("power: %u W (takeoff >= %u W -> %s)\r\n",
       s_power_w, TAKEOFF_POWER_W,
       (s_power_w >= TAKEOFF_POWER_W) ? "ABOVE" : "below");
@@ -344,22 +346,22 @@ static void dispatch_line(char* line)
     vcp("START_PRECONDITION dev %lu precond %lu\r\n",
         (unsigned long)a,
         (unsigned long)b);
-    apex_activation_host_start_precondition(&s_acthost, (uint8_t)a, (uint8_t)b);
+    host_cmd_send((uint8_t)a, APEX_ACT_CMD_START_PRECONDITION, (uint8_t)b);
   }
   else if (strcmp(cmd, "enable") == 0 && argc >= 2 && parse_u32(argv[1], &a))
   {
     vcp("SET_ENABLED dev %lu\r\n", (unsigned long)a);
-    apex_activation_host_set_enabled(&s_acthost, (uint8_t)a);
+    host_cmd_send((uint8_t)a, APEX_ACT_CMD_SET_ENABLED, 0);
   }
   else if (strcmp(cmd, "disable") == 0 && argc >= 2 && parse_u32(argv[1], &a))
   {
     vcp("SET_DISABLED dev %lu\r\n", (unsigned long)a);
-    apex_activation_host_set_disabled(&s_acthost, (uint8_t)a);
+    host_cmd_send((uint8_t)a, APEX_ACT_CMD_SET_DISABLED, 0);
   }
   else if (strcmp(cmd, "trigger") == 0 && argc >= 2 && parse_u32(argv[1], &a))
   {
     vcp("TRIGGER dev %lu\r\n", (unsigned long)a);
-    apex_activation_host_trigger(&s_acthost, (uint8_t)a);
+    host_cmd_send((uint8_t)a, APEX_ACT_CMD_TRIGGER, 0);
   }
   else if (strcmp(cmd, "display") == 0 && argc >= 2 && parse_u32(argv[1], &a))
   {
@@ -484,8 +486,10 @@ static void dispatch_line(char* line)
     if (argc >= 2 && strcmp(argv[1], "on") == 0)
     {
       s_mon_on = true;
+      /* s_mon_rx_synced is maintained by drain_apex_rx while the monitor is
+       * off: mid-frame -> discard to the next delimiter; on a frame boundary
+       * -> the next frame is reported whole. */
       mon_rx_reset();
-      s_mon_rx_synced = false;   /* discard #RX until the first delimiter (may start mid-frame) */
       mon_snapshot(&s_mon_last); /* seed so the tick doesn't re-emit at once */
       vcp("mon on (records: #RX #TX #ST #MON #DROP)\r\n");
       mon_emit_hello(true);
@@ -536,6 +540,11 @@ static void dispatch_line(char* line)
     {
       print_diag(HAL_GetTick()); /* one-shot snapshot */
     }
+  }
+  else if (strcmp(cmd, "retx") == 0 && argc >= 2)
+  {
+    s_retx = (strcmp(argv[1], "on") == 0);
+    vcp("COMMAND retransmit %s\r\n", s_retx ? "on" : "off");
   }
   else if (strcmp(cmd, "auto") == 0 && argc >= 2)
   {

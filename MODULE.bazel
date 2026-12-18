@@ -30,7 +30,7 @@ new_git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl"
 new_git_repository(
     name = "apex",
     remote = "https://github.com/Neros-Technologies/APEX.git",
-    commit = "a15ea017c3dd626ee3296991f903a9d19d54ae7d",  # v1.0.1
+    commit = "25eaf2389becf7cce7f6230269f3675bc6e7759c",  # main @ 2026-12-11 (Repeater class v1.1.0)
     build_file = "//third_party/apex:apex.BUILD",
 )
 
@@ -66,7 +66,7 @@ new_git_repository(
 )
 
 # STM32G4 HAL / CMSIS — for the NUCLEO-G491RE variant of the host emulator (the
-# reference device stays G071-only). Same fetch-from-ST pattern as the G0 repos;
+# reference device has no G4 build). Same fetch-from-ST pattern as the G0 repos;
 # cmsis_core above is shared (Cortex-M core headers are family-agnostic). The
 # G491 startup + system_stm32g4xx.c are vendored under host_emulator/ (matching
 # the G0 side), so these two provide only the HAL sources and the CMSIS device
@@ -85,10 +85,11 @@ new_git_repository(
     build_file = "//third_party/stm32:cmsis_device_g4.BUILD",
 )
 
-# STM32H5 HAL / CMSIS — for the NUCLEO-H533RE variant of the host emulator.
-# Same pattern as the G4 pair above; cmsis_core is shared. The H533 startup +
-# system_stm32h5xx.c are vendored under host_emulator/ (Core_h5/), so these two
-# provide only the HAL sources and the CMSIS device headers.
+# STM32H5 HAL / CMSIS — for the NUCLEO-H533RE variants of the host emulator and
+# the reference device. Same pattern as the G4 pair above; cmsis_core is shared.
+# The H533 startup + system_stm32h5xx.c are vendored in each firmware package
+# (Core_h5/), so these two provide only the HAL sources and the CMSIS device
+# headers.
 new_git_repository(
     name = "stm32h5xx_hal_driver",
     remote = "https://github.com/STMicroelectronics/stm32h5xx-hal-driver.git",
@@ -174,9 +175,9 @@ armclang.toolchain(
     version = "22.1.0",
 )
 
-# Third registration for the NUCLEO-H533RE emulator variant (Cortex-M33). As
-# above, only target_compatible_with differs — the cortex-m33 / fpv5-sp-d16 /
-# -DSTM32H533xx flags live on //platforms:stm32h533.
+# Third registration for the NUCLEO-H533RE variants (Cortex-M33; host emulator
+# and reference device). As above, only target_compatible_with differs — the
+# cortex-m33 / fpv5-sp-d16 / -DSTM32H533xx flags live on //platforms:stm32h533.
 armclang.toolchain(
     name = "stm32h533",
     copts = [

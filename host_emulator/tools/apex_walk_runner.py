@@ -134,11 +134,13 @@ class WalkContext:
 
     def __init__(self, model: Model, link: Any, stop: threading.Event, status: WalkStatus,
                  lock: threading.Lock, no_mon: bool, passive: bool,
-                 readback_s: float = 1.5, settle_s: float = 0.2) -> None:
+                 readback_s: float = 1.5, settle_s: float = 0.2,
+                 extras: Optional[dict] = None) -> None:
         self.model, self.link, self.stop = model, link, stop
         self._status, self._lock = status, lock
         self.no_mon, self.passive = no_mon, passive
         self.readback_s, self.settle_s = readback_s, settle_s
+        self.extras = extras if extras is not None else {}   # per-tool objects for keyword libraries
         self.checks: List[apex_walk.CheckResult] = []
 
     def emit(self, text: str) -> None:
@@ -171,9 +173,11 @@ class WalkContext:
 
 class WalkRunner:
     def __init__(self, link: Any, model: Model, no_mon: bool = False,
-                 readback_s: float = 1.5, settle_s: float = 0.2) -> None:
+                 readback_s: float = 1.5, settle_s: float = 0.2,
+                 extras: Optional[dict] = None) -> None:
         self.link, self.model, self.no_mon = link, model, no_mon
         self.readback_s, self.settle_s = readback_s, settle_s
+        self.extras = extras if extras is not None else {}
         self._lock = threading.Lock()
         self._status = WalkStatus()
         self._checks: List["apex_walk.CheckResult"] = []
@@ -217,7 +221,7 @@ class WalkRunner:
     def _run(self, info: ProfileInfo) -> None:
         ctx = WalkContext(self.model, self.link, self._stop, self._status, self._lock,
                           self.no_mon, getattr(self.link, "passive", False),
-                          self.readback_s, self.settle_s)
+                          self.readback_s, self.settle_s, self.extras)
         ctx.emit(f"start {info.stem}  ({info.path})")
         state, message = "PASSED", ""
         apex_walk._bind(ctx)

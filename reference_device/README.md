@@ -1,0 +1,352 @@
+# APEX reference device (NUCLEO-G071RB / NUCLEO-H533RE)
+
+Firmware for a known-good **activation-class APEX device**: the mirror image of
+the [`host_emulator`](../host_emulator). Wire the two boards together and the
+emulator's `example_conformance` walk runs against it end to end and passes
+every check, REQUIRED and RECOMMENDED.
+
+It is also a bench tool in its own right. The **precondition set is
+configurable at runtime**, so one board can stand in for many kinds of payload:
+how many preconditions it has, how each one validates (a timer, a connector
+pin, or you), who starts it, and which host flight condition it is bound to.
+
+You drive it from a **REPL on the ST-Link Virtual COM Port**, or from the
+[curses dashboard](#curses-dashboard-tools) that sits on top of that REPL.
+
+## What it does
+
+- Speaks the APEX wire protocol on **USART1** as a device: beaconing,
+  discovery, the PROVISIONAL / PHYS phase (it answers `PHYS_REQUEST`), the 1 Hz
+  transmit floor, the 5 s host watchdog, and `RESET_REQUEST` re-enumeration.
+- Runs the activation-class device: CAPABILITY, STATUS, one ACK per COMMAND,
+  DISPLAY_TEXT (`"<label> PEND|RUN|OK|FAIL"` per precondition, plus the state
+  on the banner line).
+- Two trigger sources: `HOST_COMMAND` (index 0) and `HARDWARE_INPUT` (index 1,
+  the B1 button). EXECUTING is a 1 s LED fast-blink by default.
+- Reads connector **Pin 3 / Pin 4** for GPIO-backed preconditions and samples
+  the **motor-current** analog line.
+- Optional **monitor mode** (`mon on`) streams every frame in both directions
+  and every device-state change as machine-readable `#` records for the
+  dashboard.
+
+LED: off in STANDBY, a short blip every 2 s while VALIDATING, 1 Hz blink when
+READY, 2 Hz during ENABLING / DISABLING, solid when ENABLED, fast blink while
+EXECUTING, off when EXHAUSTED or FAULT.
+
+## Build & flash
+
+```sh
+bazel build //reference_device:reference_device        # .hex  (NUCLEO-G071RB)
+bazel build //reference_device:reference_device_h533   # .hex  (NUCLEO-H533RE)
+```
+
+`_bin` and `_elf` variants exist for both (`reference_device_bin`,
+`reference_device_h533_elf`, ...). The outputs are plain artifacts: flash with
+any SWD programmer, for example
+
+```sh
+STM32_Programmer_CLI -c port=SWD mode=UR -w bazel-bin/reference_device/reference_device_h533.hex -v -rst
+```
+
+With two ST-Links attached, add `sn=<serial>` to pick the board
+(`STM32_Programmer_CLI -l` lists them). On the H533 connect under reset
+(`mode=UR`) and finish with `-rst`; see the hot-plug note in the
+[host emulator README](../host_emulator/README.md#nucleo-h533re-variant).
+
+Both boards share the `App/` layer; only the BSP differs (`Core/` for the G0,
+`Core_h5/` for the H5). The H533 build has been run on hardware against an H533
+host emulator. The G071 build compiles from the same `App/` sources and is the
+original target of this firmware.
+
+## Wiring
+
+| Signal | G071RB pin | H533RE pin | Notes |
+| --- | --- | --- | --- |
+| APEX UART TX | PC4 (D1) | PB14 (D1) | → host RX (D0) |
+| APEX UART RX | PC5 (D0) | PB15 (D0) | ← host TX (D1) |
+| REPL + log | PA2 / PA3 | PA2 / PA3 | ST-Link VCP (USART2, 115200 8N1), on-board |
+| Connector Pin 3 | PB3 (D3) | PB3 (D3) | input, pull-down; the host drives it |
+| Connector Pin 4 | PB5 (D4) | PB5 (D4) | input, pull-down; the host drives it |
+| Motor-current analog | PA4 (A2) | PA4 (morpho CN7-32) | ADC input; optional |
+| LED | PA5 | PA5 | activation-state indicator |
+| User button B1 | PC13 (active-low) | PC13 (active-high) | hardware trigger; reloads when EXHAUSTED / FAULT |
+
+Common ground between the boards. The UART is a **crossover** (D1 → D0 both
+ways). If your cable is straight-through (D0–D0, D1–D1) you do not need to
+rewire it: `uart swap on` swaps TX and RX inside the device's USART. The
+setting is not stored, so send it again after a reset (the dashboard's `--swap`
+does that for you). `diag` shows `apex_rx=0` while the device hears nothing.
+
+Only the UART pair and ground are required. Without the Pin 3 / Pin 4 wires,
+use the `nogpio` preset; the analog line is only displayed.
+
+## REPL
+
+Open the ST-Link VCP at **115200 8N1** and type `help`:
+
+```
+help | status                 this list | link, state, preconditions, pins
+pre                           list the active profile (and staged edits)
+pre add <label> [k=v ..]      stage a new precondition
+pre set <i> [k=v ..]          stage changes to precondition i
+pre del <i> | pre clear       stage a removal
+preset <default|nogpio|selftest|none>
+set <act|exec|enable|disable> <n>   stage budget (1..254|inf) / durations in ms
+apply | revert                activate / discard the staged profile
+start <i> | pass <i> | fail <i>     drive precondition i locally
+trig [src]                    fire a trigger source (default 1 = button)
+disarm                        device-initiated SET_DISABLE
+fault [hex]                   latch fault flags (default 10 = INTERNAL_ERROR)
+rearm                         fresh activation state, same profile (re-enumerates)
+reenum                        announce RESET_REQUEST; state survives
+uart swap <on|off>            swap the APEX UART TX/RX pins (straight-through cable)
+txmute <on|off>               test hook: stop transmitting on the APEX UART
+ackdrop <n>                   test hook: drop the next n activation ACKs
+reboot                        MCU reset (back to the default profile)
+diag [on|off]                 link counters: one-shot, or a 1 Hz print
+mon <on|off|status>           machine-readable records for the PC dashboard
+```
+
+The prompt, the echo and the way unsolicited lines are bracketed are the same
+as the host emulator's REPL, so one serial layer drives both boards. A rejected
+command answers with a line starting `??`.
+
+## Configurable preconditions
+
+The device's **profile** is its precondition list plus four settings. Two
+copies exist:
+
+- **active** — what the device advertises in CAPABILITY right now;
+- **staged** — your edits. Nothing changes on the wire until `apply`.
+
+CAPABILITY cannot change within a session, so `apply` gives the device a fresh
+activation state and announces `RESET_REQUEST`; the host re-discovers it (under
+a new id) and reads the new CAPABILITY. `revert` drops the staged edits.
+
+Each precondition is a handful of `key=value` settings:
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `label` | 1–4 letters/digits | OSD name: `THR` shows as `THR PEND`, `THR RUN`, `THR OK`, `THR FAIL` |
+| `src` | `timer` \| `gpio` \| `manual` | How it goes Running → Valid: after `ms`; when the pin holds its level for `ms`; or when you type `pass <i>` |
+| `ms` | 0–600000 | Timer duration, or GPIO stable time |
+| `pin` | `3` \| `4` | Connector pin (`src=gpio`) |
+| `level` | `hi` \| `lo` | Active level (`src=gpio`) |
+| `start` | `auto` \| `host` | `auto`: starts itself on connect. `host`: waits for START_PRECONDITION |
+| `cond` | `none` `gnd` `throttle` `flying` `flying_timer` `hover` `alt_above` `alt_below` `gps_fix` `custom` | Host condition declared in CAPABILITY for a `start=host` precondition. `none` declares no binding |
+| `param` | 0–65535 | `condition_param` (throttle %, metres, seconds) |
+| `auto` | `0` \| `1` | `auto_trigger`: the host sends START_PRECONDITION by itself when the condition holds |
+
+Defaults for `pre add` are `src=timer ms=500 start=host cond=none`. Up to 16
+preconditions. A `start=auto` precondition cannot carry a host condition
+(`apply` says so).
+
+The four settings (`set <name> <n>`):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `act` | 3 | Activation budget, `1`–`254` or `inf`. The device goes EXHAUSTED at 0 |
+| `exec` | 1000 | EXECUTING duration, ms |
+| `enable` | 0 | ENABLING duration, ms. 0 = instant (READY → ENABLED); nonzero also declares `enable_time_ms` |
+| `disable` | 0 | DISABLING duration, ms. 0 = instant |
+
+Presets replace the whole staged profile:
+
+| Preset | Preconditions |
+| --- | --- |
+| `default` | `SLF` timer 500 ms auto-start · `THR` GPIO Pin 3, host `throttle(5)` · `FLY` GPIO Pin 4, host `flying` |
+| `nogpio` | The same three, validated by timers: the rig needs only the UART pair |
+| `selftest` | `SLF` only |
+| `none` | No preconditions: READY as soon as it connects |
+
+Example — add an operator-confirmed precondition to the default set:
+
+```
+apex> pre add OPR src=manual cond=custom auto=0
+apex> apply
+...the host starts it (or you type `start 3`), then:
+apex> pass 3
+```
+
+`pre` prints the profile as `#CFG` / `#PRE` lines. The part of a `#PRE` line
+after the index is exactly what `pre add` accepts, so a listing can be replayed:
+
+```
+#CFG active n=3 act=3 exec=1000 enable=0 disable=0
+#PRE active 0 label=SLF src=timer ms=500 start=auto
+#PRE active 1 label=THR src=gpio pin=3 level=hi ms=100 start=host cond=throttle param=5 auto=1
+#PRE active 2 label=FLY src=gpio pin=4 level=hi ms=100 start=host cond=flying param=0 auto=1
+```
+
+The profile lives in **RAM**. A reset or `reboot` returns to `default`; the
+dashboard can save a profile to a file and re-apply it on connect.
+
+### Device state and lifecycle
+
+Latched preconditions, the remaining activations, EXHAUSTED and faults survive
+a session loss, as the Activation class requires. Three commands cover the
+rest:
+
+| Command | Effect |
+| --- | --- |
+| `rearm` | Fresh activation state with the same profile: the software equivalent of a power cycle. Use it after EXHAUSTED or FAULT. Pressing **B1** while EXHAUSTED or FAULT does the same |
+| `reenum` | Announces RESET_REQUEST and re-discovers; state survives |
+| `reboot` | MCU reset: default profile, `uart swap` off |
+
+## Running the conformance walk against it
+
+The walk is run **from the host side**: it drives the host emulator, which
+talks to this device over the APEX link.
+
+```sh
+bazel run //host_emulator/tools:apex_walk -- example_conformance -v     # exit 0 = PASSED
+```
+
+With both boards on USB the tool finds the host emulator by itself; add
+`--port /dev/ttyACM1` (or whichever it is) to choose. Expected result with the
+`default` profile:
+
+```
+[walk] REPORT example_conformance: 141 checks - required 123 pass / 0 FAIL, recommended 18 pass / 0 warn
+[walk] PASSED example_conformance  67 steps in 40.9 s
+```
+
+Two things to know:
+
+- **Start from a fresh device.** The walk ends by spending the activations, so
+  the device finishes EXHAUSTED. Before the next run: `rearm` (or B1, or a
+  reset). `apply` also leaves the device fresh.
+- **Other profiles pass too**, as long as the host can drive them: timers and
+  GPIO pins validate by themselves; a `manual` precondition needs you to
+  `pass` it (and `start` it, if no host condition starts it) inside the walk's
+  20 s wait for READY. A profile with `act inf` skips the exhaustion phase. `none` goes READY at once, which the walk's
+  rejected-in-STANDBY phase does not expect.
+
+The device dashboard can stay attached while the walk runs; the walk passes
+with monitor mode on.
+
+## Testing a host with it (device-side walk)
+
+The mirror image of the walk above: `host_conformance` scripts **this device**
+and judges what the **host** does on the wire. Use it to check a host
+implementation (or the host emulator itself) against the Core and Activation
+specs.
+
+```sh
+bazel run //reference_device/tools:apex_device_walk -- host_conformance -v     # exit 0 = PASSED
+```
+
+Expected result against the host emulator on the two-board rig:
+
+```
+[walk] REPORT host_conformance: 98 checks - required 59 pass / 0 FAIL, recommended 39 pass / 0 warn
+[walk] PASSED host_conformance  80 steps in 45.9 s
+```
+
+The walk gives the device its own six-precondition profile, then restores
+`default` at the end, so the device finishes fresh. What it covers:
+
+| Phase | What the host is judged on |
+| --- | --- |
+| 1 discovery | CONFIG_REPLY addressing, length and latency; id withheld on ACK_PROVISIONAL; class-version selection; id range; no class traffic before CONFIG_ACK; HOST_DISPLAY_INFO after CAPABILITY |
+| 2 steady state | 1 Hz transmit floor; HOST_STATE rate, broadcast address and values; no beacons inside a session; nothing armed while VALIDATING |
+| 3 host conditions | START_PRECONDITION sent when each `auto_trigger` condition is met and not before (ground, throttle threshold, flying); Pin 4 driven for the GPIO binding; `auto_trigger = 0` and `CUSTOM` left to the pilot |
+| 4 commands | lost-ACK retransmit (the device drops one ACK); SET_ENABLED through ENABLING; one TRIGGER fires once; SET_DISABLED |
+| 5 device RESET_REQUEST | slot freed, fresh discovery, no re-START of preconditions already Valid, nothing re-armed |
+| 6 silence | the device stops transmitting: host drops it after the 5 s watchdog and beacons again; when it speaks under the stale id the host sends a reactive RESET_REQUEST |
+| 7 device FAULT | session kept, nothing armed; a re-armed device is served from scratch |
+| 8 exhaustion | EXHAUSTED → host lifecycle EXPENDED; the port beacons for a replacement |
+
+**The operator.** Phases 3, 4 and 8 need someone to fly the host (stages, enable,
+trigger). `--operator` says who:
+
+| `--operator` | Behaviour |
+| --- | --- |
+| `auto` (default) | `emulator` when a host emulator is on USB, else `none` |
+| `emulator` | Sends the actions to the host emulator's REPL (`--host-port`, or auto-detected) and reads the lifecycle it reports (`[host] device N -> EXPENDED`). The walk turns `airframe on` / `auto on` for the run and restores them |
+| `manual` | For a real host: each action is logged as `ACTION: ...` and the walk waits `--patience` seconds (default 60) for it to show on the wire |
+| `none` | Skips those phases; the device validates its own preconditions. 51 checks instead of 98 |
+
+Other flags: `--port` (the device's REPL), `--swap` (send `uart swap on`
+first), `-v` / `-q`, `--report FILE`, `--log` / `--no-log` (session logs go to
+`logdump/device/`), `--replay FILE|DIR` (re-judge a recorded session; pass the
+`--operator` it was recorded with).
+
+Things to know:
+
+- **Phases 4 and 6 use the `txmute` / `ackdrop` test hooks.** Firmware without
+  them still runs the rest; the walk says which phases it skipped.
+- **A host that power-cycles Pin 9** on a silent device reboots this board in
+  phase 6, which drops monitor mode and the walk's profile. The walk is written
+  for hosts that mark the device FAULT instead.
+- **`silence.not_early` and the reactive reset are slow by design**: the host
+  holds a silent device for 5 s and its FAULT slot for about 5 s more.
+- Writing your own device-side walk: see [`tools/walks/README.md`](tools/walks/README.md).
+
+## Curses dashboard (`tools/`)
+
+A Python dashboard for the board over the same micro-USB cable: the device-side
+twin of the host emulator's dashboard, built on the same shell, so the keys and
+the traffic feed are the same.
+
+```sh
+bazel run //reference_device/tools:apex_device_tui                      # finds the device's VCP
+bazel run //reference_device/tools:apex_device_tui -- --port /dev/ttyACM0
+bazel run //reference_device/tools:apex_device_tui -- --swap --profile my.profile
+
+# Or straight from the checkout with your own Python 3.9+ and pyserial:
+python3 reference_device/tools/apex_device_tui.py
+```
+
+- **Menu** (left): stage profile edits (add / edit / delete a precondition,
+  presets, budget and durations, `apply`, `revert`), save and load profile
+  files, drive preconditions locally (start / pass / fail), trigger, disarm,
+  fault, `rearm`, `reenum`, `reboot`, `uart swap`, diagnostics, and the feed
+  view options.
+- **Device** (top right): link state and id, activation state, remaining
+  activations, fault bits, last trigger source, Pin 3 / Pin 4 levels, the
+  motor-current reading, the last HOST_STATE, and one row per precondition with
+  its live state, how it validates, who starts it, and its OSD string. Staged
+  edits are listed underneath until you apply or revert them.
+- **Traffic** (bottom right): every frame in both directions, decoded
+  (`D→H` device to host, `H→D` host to device), interleaved with the device's
+  `[apex_dev]` log lines and REPL replies.
+
+Keys: `Up`/`Down` select or scroll, `Enter` run, `Tab` switch menu ↔ feed,
+`:` raw REPL command, `h` hide/show host frames, `x` cycle the feed view,
+`p` pause, `c` clear, `s` save the profile, `Esc`/`Left` leave a submenu,
+`?` help, `q` quit (sends `mon off`). Minimum terminal size is 100×30.
+
+| Flag | Meaning |
+| --- | --- |
+| `--port DEV` | Serial device. Omitted: the single ST-Link VCP, or with several attached the one that answers as the device |
+| `--swap` | Send `uart swap on` on every (re)connect: for a straight-through UART cable |
+| `--profile FILE` | Stage and apply this saved profile on connect; also the default path for save / load |
+| `--log FILE`, `--log-dir DIR`, `--no-log` | Session log (default `logdump/device/apex_device_<stamp>.log`) |
+| `--replay FILE\|DIR`, `--speed N`, `--loop` | Drive the UI from a session log instead of hardware |
+| `--ascii`, `--raw`, `--no-mon`, `--baud N` | As on the host dashboard |
+
+A profile file is plain REPL commands (`pre clear`, `set ...`, `pre add ...`),
+so it can also be pasted into the REPL by hand.
+
+```sh
+bazel test //reference_device/tools:test_apex_device_model
+```
+
+### Monitor mode
+
+`mon on` adds machine-readable records to the human log. Each is one line,
+`#TAG body`, bracketed exactly like the host emulator's records.
+
+| Record | When | Body |
+| --- | --- | --- |
+| `#RX <hex>` | every complete **host → device** frame | COBS-encoded bytes, delimiter excluded |
+| `#TX <hex>` | every **device → host** frame | same convention |
+| `#DS k=v …` | on every device-state change, and once on `mon on` | `link=<0 DISCOVERING, 1 PROVISIONAL, 2 CONNECTED, 3 REJECTED, 4 INCOMPATIBLE> id=<n> state=<wire u8> rem=<n> fault=<hex u16> trig=<n> pre=<one digit per precondition, 0 NotStarted … 3 Failed, or -> pin3=0\|1 pin4=0\|1 flight=<wire u8 or -> warn=<hex u8> dirty=0\|1 mute=0\|1` |
+| `#AN mv=<n>` | at most 1 Hz, when the reading moved by 50 mV | motor-current line, millivolts |
+| `#MON on\|off role=device board=G071\|H533 proto=1 maxenc=264` | on `mon on`, `mon off`, `mon status` | handshake; `role=device` is how the PC tools tell this board from the host emulator |
+| `#CFG` / `#PRE` | on `pre`, after every profile edit, and on `mon on` | the profile listing shown above (printed with or without monitor mode) |
+
+`#RX` / `#TX` are from the device's point of view, the opposite of the host
+emulator's. Every record blocks the main loop for its duration (about 5 ms for
+a typical frame); ordinary activation traffic is far below what that allows.

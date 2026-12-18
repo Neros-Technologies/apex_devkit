@@ -47,7 +47,8 @@ void drain_apex_rx(uint32_t now_ms)
     s_mon_ring_ovf++;
     g_apex_rx_total = s_apex_rx_recv;
     s_apex_rx_tail = head;
-    if (s_mon_on) { mon_rx_reset(); s_mon_rx_synced = false; }
+    mon_rx_reset();
+    s_mon_rx_synced = false;
     return;
   }
 
@@ -96,6 +97,14 @@ void drain_apex_rx(uint32_t now_ms)
                    (size_t)(APEX_RX_RING_LEN - s_apex_rx_tail));
       if (head > 0) mon_rx_bytes(&s_apex_rx[0], (size_t)head);
     }
+  }
+  else
+  {
+    /* Monitor off: keep tracking whether the stream sits on a frame boundary,
+     * so `mon on` between frames reports the very next frame instead of
+     * discarding it while waiting for a delimiter. */
+    s_mon_rx_synced =
+        (s_apex_rx[(head + APEX_RX_RING_LEN - 1u) % APEX_RX_RING_LEN] == 0u);
   }
 
   if (head > s_apex_rx_tail)

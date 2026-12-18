@@ -56,7 +56,7 @@ Built from `argparse` in [`main()`](#main). Link flags (`--port`, `--baud`,
 
 | Flag | Meaning |
 | --- | --- |
-| `--port DEV` | Serial device; omitted → auto-detect the ST-Link VCP. |
+| `--port DEV` | Serial device; omitted → auto-detect the ST-Link VCP. With several ST-Links attached, each board is asked what it is (`mon status`) and the host emulator is used; the reference device (`role=device`) is skipped. |
 | `--baud N` | Baud rate (default 115200). |
 | `--log FILE` / `--log-dir DIR` / `--no-log` | Where (or whether) to record the session log. Default: `logdump/apex_host_<stamp>.log`. |
 | `--no-mon` | Don't send `mon on`; the panel then relies on `status` text + `[host]` lines (for firmware without monitor mode). |

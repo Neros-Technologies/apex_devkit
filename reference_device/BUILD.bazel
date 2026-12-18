@@ -1,13 +1,21 @@
-"""Bazel surface for the APEX reference device (NUCLEO-G071RB).
+"""Bazel surface for the APEX reference device.
 
 The device-under-test counterpart to host_emulator: an activation-class
-payload with three preconditions (self-test, PROPS_WITH_THROTTLE on connector
-Pin 3, PROPS_ON_FLYING on Pin 4) plus a motor-current ADC read on PA4. APEX
-link on USART1 (PC4/PC5); debug log on the ST-Link VCP (USART2, PA2/PA3).
+payload with a runtime-configurable precondition set (default: self-test,
+PROPS_WITH_THROTTLE on connector Pin 3, PROPS_ON_FLYING on Pin 4) plus a
+motor-current ADC read on PA4. APEX link on USART1; REPL, log and monitor
+records on the ST-Link VCP (USART2).
 
-Built for the `stm32g071` platform; runs on the G071RB.
+Two board targets share the App/ layer:
+  //reference_device:reference_device       — NUCLEO-G071RB (STM32G0),
+                                              Core/ BSP, //platforms:stm32g071.
+  //reference_device:reference_device_h533  — NUCLEO-H533RE (STM32H5),
+                                              Core_h5/ BSP, //platforms:stm32h533.
 
     bazel build //reference_device:reference_device
+    bazel build //reference_device:reference_device_h533
+
+PC-side curses dashboard: //reference_device/tools:apex_device_tui.
 
 Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
 """
@@ -22,6 +30,11 @@ _HAL_CONF = _HAL_CONF_DIR + "/stm32g0xx_hal_conf.h"
 
 _PACKAGE_NAME = package_name().split("/")[-1]
 _HEX_RELEASE_NAME = _PACKAGE_NAME
+
+# NUCLEO-H533RE variant: same App/ layer, a separate H5 Core BSP (Core_h5/).
+_HAL_CONF_H5_DIR = "Core_h5/Inc"
+_HAL_CONF_H5 = _HAL_CONF_H5_DIR + "/stm32h5xx_hal_conf.h"
+_HEX_RELEASE_NAME_H5 = _PACKAGE_NAME + "_h533"
 
 refresh_compile_commands(
     name = "refresh_compile_commands",
@@ -101,5 +114,84 @@ cc_library(
     srcs = [_HAL_CONF],
     hdrs = [_HAL_CONF],
     strip_include_prefix = _HAL_CONF_DIR,
+    visibility = ["//visibility:public"],
+)
+
+# ===========================================================================
+# NUCLEO-H533RE variant: same App/ sources, Core_h5 BSP + H5 HAL.
+#     bazel build //reference_device:reference_device_h533
+# ===========================================================================
+
+genrule(
+    name = "reference_device_h533",
+    srcs = [":_internal_file_group_h533"],
+    outs = [_HEX_RELEASE_NAME_H5 + ".hex"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O ihex $< $@",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "reference_device_h533_bin",
+    srcs = [":reference_device_h533_elf"],
+    outs = [_HEX_RELEASE_NAME_H5 + ".bin"],
+    tools = ["@armclang_toolchains//:objcopy"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) -O binary $< $@",
+)
+
+genrule(
+    name = "reference_device_h533_elf",
+    srcs = [":_internal_file_group_h533"],
+    outs = [_HEX_RELEASE_NAME_H5 + ".elf"],
+    cmd = "$(execpath @armclang_toolchains//:objcopy) $< $@",
+    tools = ["@armclang_toolchains//:objcopy"],
+    visibility = ["//visibility:public"],
+)
+
+platform_transition_filegroup(
+    name = "_internal_file_group_h533",
+    srcs = [":_internal_cc_bin_h533"],
+    target_platform = "//platforms:stm32h533",
+)
+
+cc_binary(
+    name = "_internal_cc_bin_h533",
+    srcs = glob(
+        [
+            "Core_h5/Inc/*.h",
+            "Core_h5/Src/*.c",
+            "App/Inc/*.h",
+            "App/Src/*.c",
+        ],
+        exclude = [_HAL_CONF_H5],  # provided via the HAL target's :hal_conf_h533 dep
+    ) + [":startup_file_renamed_h533"],
+    includes = [
+        "App/Inc",
+        "Core_h5/Inc",
+    ],
+    linkopts = [
+        "-T $(location //toolchains/linker_files:stm32h533xx_flash_ld)",
+    ],
+    additional_linker_inputs = ["//toolchains/linker_files:stm32h533xx_flash_ld"],
+    target_compatible_with = ["//platforms/cpu:stm32h533"],
+    deps = [
+        "@apex//:apex_lib",
+        "@stm32h5xx_hal_driver//:reference_device_h533_hal",
+    ],
+)
+
+copy_file(
+    name = "startup_file_renamed_h533",
+    src = "startup_stm32h533xx.s",
+    out = "startup_stm32h533xx.S",
+)
+
+# Exported so @stm32h5xx_hal_driver//:reference_device_h533_hal can pull this
+# firmware's stm32h5xx_hal_conf.h in.
+cc_library(
+    name = "hal_conf_h533",
+    srcs = [_HAL_CONF_H5],
+    hdrs = [_HAL_CONF_H5],
+    strip_include_prefix = _HAL_CONF_H5_DIR,
     visibility = ["//visibility:public"],
 )

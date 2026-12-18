@@ -337,7 +337,7 @@ void run_tick(uint32_t now_ms)
         repl_async_begin();
         vcp("[run] dev %u READY -> SET_ENABLED\r\n", target->device_id);
         repl_async_end();
-        apex_activation_host_set_enabled(&s_acthost, target->device_id);
+        host_cmd_send(target->device_id, APEX_ACT_CMD_SET_ENABLED, 0);
         s_run_step = RUN_WAIT_ENABLED;
         s_run_step_ms = now_ms ? now_ms : 1;
       }
@@ -358,7 +358,7 @@ void run_tick(uint32_t now_ms)
         repl_async_begin();
         vcp("[run] dev %u ENABLED -> TRIGGER\r\n", target->device_id);
         repl_async_end();
-        apex_activation_host_trigger(&s_acthost, target->device_id);
+        host_cmd_send(target->device_id, APEX_ACT_CMD_TRIGGER, 0);
         s_run_step = RUN_DONE;
         s_run_step_ms = now_ms ? now_ms : 1;
       }

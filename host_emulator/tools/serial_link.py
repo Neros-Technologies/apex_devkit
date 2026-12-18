@@ -392,7 +392,7 @@ def add_link_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--port", help="serial port (default: auto-detect the ST-Link VCP)")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--log-dir", default="logdump",
-                    help="directory for the per-session log apex_host_<YYYYmmdd-HHMMSS>.log (default: logdump/)")
+                    help="directory for the stamped per-session log, e.g. apex_host_<YYYYmmdd-HHMMSS>.log (default: %(default)s)")
     ap.add_argument("--log", metavar="FILE", help="log to this exact file instead of a stamped one in --log-dir")
     ap.add_argument("--no-log", action="store_true", help="do not write a session log")
     ap.add_argument("--no-mon", action="store_true", help="do not send `mon on` (old firmware)")
@@ -411,8 +411,36 @@ def resolve_relative_paths(args: argparse.Namespace, names) -> None:
             setattr(args, attr, os.path.join(wd, v))
 
 
-def pick_port(explicit: Optional[str]) -> str:
-    """Explicit port, or the single ST-Link candidate; otherwise explain and exit 2."""
+def probe_role(port: str, baud: int = 115200, timeout: float = 0.6) -> Optional[str]:
+    """Ask the board on `port` what it is ('host', 'device', or None) with
+    `mon status`: only the reference device's `#MON` reply carries `role=device`."""
+    if serial is None:
+        return None
+    try:
+        with serial.Serial(port, baud, timeout=0.05, write_timeout=0.5) as ser:
+            ser.reset_input_buffer()
+            ser.write(b"\rmon status\r")
+            buf = bytearray()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                buf += ser.read(256)
+                for raw in bytes(buf).split(b"\n"):
+                    text = normalise(raw)
+                    if text and text.startswith("#MON"):
+                        return "device" if "role=device" in text else "host"
+    except (serial.SerialException, OSError):
+        return None
+    return None
+
+
+def ports_by_role() -> dict:
+    """{port: 'host' | 'device' | None} for every candidate port (one probe each)."""
+    return {c: probe_role(c) for c in candidate_ports()}
+
+
+def pick_port(explicit: Optional[str], role: Optional[str] = None) -> str:
+    """Explicit port, or the single ST-Link candidate, or the one candidate
+    that answers as `role` ('host' | 'device'); otherwise explain and exit 2."""
     if explicit:
         return explicit
     cands = candidate_ports()
@@ -421,16 +449,22 @@ def pick_port(explicit: Optional[str]) -> str:
     if not cands:
         sys.stderr.write("no ST-Link VCP found (looked for /dev/cu.usbmodem*, /dev/ttyACM*, VID 0483).\n"
                          "Plug the NUCLEO in via its ST-Link micro-USB, or pass --port.\n")
-    else:
-        sys.stderr.write("several candidate ports; pass --port <one of>:\n" + "".join(f"  {c}\n" for c in cands))
+        sys.exit(2)
+    roles = {c: probe_role(c) for c in cands} if role else {}
+    match = [c for c in cands if roles.get(c) == role]
+    if len(match) == 1:
+        return match[0]
+    what = f"; none answered as the APEX {role}" if role and not match else ""
+    sys.stderr.write(f"several candidate ports{what}; pass --port <one of>:\n" + "".join(
+        f"  {c}" + (f"  ({roles[c]})" if roles.get(c) else "") + "\n" for c in cands))
     sys.exit(2)
 
 
-def open_link(args: argparse.Namespace):
+def open_link(args: argparse.Namespace, role: str = "host", log_prefix: str = "apex_host"):
     """SerialLink from add_link_args() options, plus the stamped session-log path (or None)."""
     log_path = None
     if not args.no_log:
-        log_path = args.log or os.path.join(args.log_dir, time.strftime("apex_host_%Y%m%d-%H%M%S.log"))
-    link = SerialLink(pick_port(args.port), args.baud, send_mon=not args.no_mon, log_path=log_path)
+        log_path = args.log or os.path.join(args.log_dir, time.strftime(f"{log_prefix}_%Y%m%d-%H%M%S.log"))
+    link = SerialLink(pick_port(args.port, role), args.baud, send_mon=not args.no_mon, log_path=log_path)
     link.lines.put(Line(time.monotonic(), time.time(), "sys", f"logging to {log_path or '(disabled)'}"))
     return link, log_path

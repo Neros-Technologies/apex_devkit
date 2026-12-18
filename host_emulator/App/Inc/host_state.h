@@ -126,6 +126,8 @@ typedef struct
   bool in_use;
   uint8_t device_id;
   bool has_cap;
+  /* A STATUS has arrived this session, so precond_states[] is real (§7.4). */
+  bool has_status;
   apex_activation_capability_t cap;
   apex_activation_state_t state;
   uint8_t n_precond;
@@ -183,7 +185,7 @@ extern uint32_t s_mon_rx_drops;        /* monitor frames over the encoded max, c
 extern uint32_t s_mon_masked;          /* frames suppressed by s_mon_tt_mask (cumulative) */
 extern uint32_t s_mon_ring_ovf;        /* APEX RX ring laps: unread bytes overwritten (data loss) */
 extern uint32_t s_mon_bp;              /* monitor backpressure skips: hex emit dropped to catch up */
-extern bool     s_mon_rx_synced;       /* false until the first delimiter after `mon on` is seen */
+extern bool     s_mon_rx_synced;       /* raw RX stream is on a frame boundary (tracked with the monitor off too) */
 extern uint32_t s_mon_reported_drops;  /* values at the last #DROP record */
 extern uint32_t s_mon_reported_masked;
 extern uint32_t s_mon_reported_ring_ovf;
@@ -286,6 +288,13 @@ void on_phys_update(void* user,
                     uint8_t device_id,
                     const apex_phys_t* phys);
 void auto_fire_preconditions(void);
+
+/* COMMAND send with the §7.2 lost-ACK retransmit; `retx off` disables it. */
+#define HOST_CMD_RETX_MS  300u
+#define HOST_CMD_ATTEMPTS 3u
+extern bool s_retx;
+void host_cmd_send(uint8_t device_id, uint8_t command, uint8_t precondition_idx);
+void host_cmd_tick(uint32_t now_ms);
 
 /* host_flight.c — airframe model, output drive, flight-stage control, `run`. */
 bool host_condition_met(uint8_t cond, uint16_t param);

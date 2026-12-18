@@ -7,6 +7,9 @@ under `AUTOMATION > conformance walk`; the same file runs headlessly for scripti
 
 This guide is also available as a styled page: open [`guide.html`](guide.html) in a browser.
 
+Walks here test a **device**. For walks that script the reference device to
+test a **host**, see [`reference_device/tools/walks/README.md`](../../../reference_device/tools/walks/README.md).
+
 ## 1. The shape of a walk file
 
 ```python
@@ -226,6 +229,8 @@ bazel test //host_emulator/tools:test_example_walk                              
 ```
 
 It needs firmware with the `airframe` / `hb` / `warn` / `rstreq` commands (the first `set(host.airframe, True)` fails fast otherwise).
+
+Start it against a **freshly powered device**: the walk ends by spending the device's activations (EXHAUSTED), and a device that is already READY, EXHAUSTED or FAULT when the walk begins cannot pass the STANDBY-rejection and precondition phases (the walk logs a `NOTE` when it sees that). Power-cycle the device between runs; on the reference device `rearm` on its REPL (or B1 while EXHAUSTED / FAULT) does the same without a reset. Running it against the reference device, including with other precondition profiles, is described in [`reference_device/README.md`](../../../reference_device/README.md#running-the-conformance-walk-against-it).
 
 ## 8. Tips
 

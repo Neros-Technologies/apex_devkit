@@ -32,7 +32,7 @@ uint32_t s_mon_rx_drops;
 uint32_t s_mon_masked;
 uint32_t s_mon_ring_ovf;
 uint32_t s_mon_bp;
-bool     s_mon_rx_synced;
+bool     s_mon_rx_synced = true;   /* nothing received yet = frame boundary */
 uint32_t s_mon_reported_drops;
 uint32_t s_mon_reported_masked;
 uint32_t s_mon_reported_ring_ovf;

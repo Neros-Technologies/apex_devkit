@@ -58,9 +58,9 @@ static void mon_rx_byte(uint8_t c)
 {
   if (!s_mon_rx_synced)
   {
-    /* After `mon on` (or a resync) the stream may be mid-frame; drop bytes until
-     * the first delimiter so the first #RX starts at a frame boundary rather
-     * than a partial-frame tail that logs as a spurious crc/len error. */
+    /* `mon on` landed mid-frame, or bytes were discarded (resync): drop bytes
+     * until the next delimiter so the first #RX starts at a frame boundary
+     * rather than a partial-frame tail that logs as a spurious crc/len error. */
     if (c == 0u) s_mon_rx_synced = true;
     return;
   }

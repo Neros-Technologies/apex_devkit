@@ -193,6 +193,7 @@ void apex_host_app_tick(void)
   run_tick(now_ms);
 
   if (s_auto) auto_fire_preconditions();
+  host_cmd_tick(now_ms); /* §7.2 lost-ACK retransmit */
   recompute_outputs();
 
   apex_host_tick(&s_host, now_ms);

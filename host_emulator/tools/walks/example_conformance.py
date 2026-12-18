@@ -212,6 +212,11 @@ def walk():
     dut = device(first_id)
     wait_until(dut.cap != None, 5.0)  # noqa: E711
     wait_until(dut.remaining != None, 3.0)  # noqa: E711
+    st0 = value(dut.state)
+    if st0 not in (DeviceState.STANDBY, DeviceState.VALIDATING):
+        note(f"device reports {DeviceState(st0).name} straight after discovery: this walk expects a freshly "
+             "powered device (STANDBY / VALIDATING), so later phases will not hold. Power-cycle it "
+             "(reference device: `rearm`, or B1 once EXHAUSTED / FAULT) and run again")
 
     # ---- 1. discovery ------------------------------------------------------
     phase(1, "discovery: beacon gate, PROVISIONAL + PHYS_REQUEST, CONFIG_ACK, CAPABILITY")

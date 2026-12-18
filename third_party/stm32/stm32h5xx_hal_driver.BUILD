@@ -3,9 +3,9 @@
 # Repo layout: Inc/ and Src/ at the root — the same content that a STM32CubeH5
 # package carries under Drivers/STM32H5xx_HAL_Driver/.
 #
-# Only the host emulator has an H5 (NUCLEO-H533RE) variant; the reference device
-# stays G0. A single cc_library, mirroring the G4 overlay, pulling the H5
-# conf/headers/sources.
+# ST's HAL is configured by a per-project stm32h5xx_hal_conf.h, so one
+# cc_library is defined per firmware (host emulator, reference device),
+# differing only in which hal_conf target supplies that header.
 #
 # Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
 
@@ -45,6 +45,21 @@ cc_library(
     copts = _DISABLED_WARNINGS,
     deps = [
         "@@//host_emulator:hal_conf_h533",
+        "@cmsis_core//:cmsis_core",
+        "@cmsis_device_h5//:cmsis_device",
+    ],
+    strip_include_prefix = "Inc/",
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "reference_device_h533_hal",
+    srcs = _HAL_HDRS + _HAL_SRCS,
+    hdrs = _HAL_HDRS,
+    copts = _DISABLED_WARNINGS,
+    deps = [
+        "@@//reference_device:hal_conf_h533",
         "@cmsis_core//:cmsis_core",
         "@cmsis_device_h5//:cmsis_device",
     ],

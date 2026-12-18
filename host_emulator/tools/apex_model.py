@@ -452,6 +452,15 @@ class Model:
 
     def _attach_info(self, dev_id: int, wall: float = 0.0) -> None:
         pi = self.pending_info
+        cur = self.devs.get(dev_id)
+        if (pi is not None and cur is not None and cur.obs.info is not None and cur.obs.attached_t
+                and pi.t_first - cur.obs.info.t_last <= DEVICE_INFO_BURST_S):
+            # Duplicate reply to a retried DEVICE_INFO (§3.3.1 dedup): same
+            # session, so fold the retry into its burst and keep the state.
+            cur.obs.info.n += pi.n
+            cur.obs.info.t_last = pi.t_last
+            self.pending_info = None
+            return
         if pi is not None:
             # A completed discovery assigns this id: start a fresh session so a
             # recycled id never inherits the previous device's OSD / capability /

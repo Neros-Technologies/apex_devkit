@@ -46,6 +46,18 @@ py_library(
     deps = [":apex_host_tools"],
 )
 
+# The dashboard as a library: //reference_device/tools:apex_device_tui reuses
+# its shell (menu, feed, prompts) for the device-side dashboard.
+py_library(
+    name = "apex_host_tui_lib",
+    srcs = ["apex_host_tui.py"],
+    imports = ["."],
+    deps = [
+        ":apex_host_tools",
+        ":apex_walk_lib",
+    ],
+)
+
 py_binary(
     name = "apex_host_tui",
     srcs = ["apex_host_tui.py"],

@@ -9,6 +9,8 @@
 
 #include <string.h>
 
+#include "main.h"
+
 #include "apex/apex_activation.h"
 #include "apex/apex_core.h"
 #include "apex/apex_host.h"
@@ -56,6 +58,7 @@ void on_act_capability(void* user,
   }
 
   d->has_cap = true;
+  d->has_status = false; /* wait for this session's first STATUS */
   d->cap = *cap;
   d->n_precond = cap->n_preconditions;
   d->start_sent_mask = 0; /* fresh session */
@@ -109,6 +112,7 @@ void on_act_status(void* user,
   if (!d) return;
 
   bool state_changed = !(d->state == st->state) || (d->n_precond == 0);
+  d->has_status = true;
   d->state = st->state;
   d->n_precond = st->n_preconditions;
   d->activations_remaining = st->activations_remaining;
@@ -137,11 +141,132 @@ void on_act_status(void* user,
   }
 }
 
+/* ======================================================================== */
+/* COMMAND transmission + lost-ACK retransmit (§7.2)                         */
+/* ======================================================================== */
+
+#define HOST_CMD_PENDING 4u
+
+typedef struct
+{
+  bool in_use;
+  uint8_t device_id;
+  uint8_t command;
+  uint8_t idx;
+  uint8_t attempts;
+  uint32_t sent_ms;
+} pending_cmd_t;
+
+static pending_cmd_t s_pending[HOST_CMD_PENDING];
+bool s_retx = true;
+
+static const char* cmd_name(uint8_t command)
+{
+  switch (command)
+  {
+    case APEX_ACT_CMD_START_PRECONDITION: return "START_PRECONDITION";
+    case APEX_ACT_CMD_SET_ENABLED: return "SET_ENABLED";
+    case APEX_ACT_CMD_SET_DISABLED: return "SET_DISABLED";
+    case APEX_ACT_CMD_TRIGGER: return "TRIGGER";
+    default: return "?";
+  }
+}
+
+static void cmd_emit(uint8_t device_id, uint8_t command, uint8_t idx)
+{
+  switch (command)
+  {
+    case APEX_ACT_CMD_START_PRECONDITION:
+      apex_activation_host_start_precondition(&s_acthost, device_id, idx);
+      break;
+    case APEX_ACT_CMD_SET_ENABLED:
+      apex_activation_host_set_enabled(&s_acthost, device_id);
+      break;
+    case APEX_ACT_CMD_SET_DISABLED:
+      apex_activation_host_set_disabled(&s_acthost, device_id);
+      break;
+    case APEX_ACT_CMD_TRIGGER:
+      apex_activation_host_trigger(&s_acthost, device_id);
+      break;
+    default:
+      break;
+  }
+}
+
+/* One pending entry per (device, command); a fresh send restarts its attempts. */
+void host_cmd_send(uint8_t device_id, uint8_t command, uint8_t precondition_idx)
+{
+  cmd_emit(device_id, command, precondition_idx);
+  pending_cmd_t* slot = NULL;
+  for (uint8_t i = 0; i < HOST_CMD_PENDING; i++)
+  {
+    pending_cmd_t* p = &s_pending[i];
+    if (p->in_use && p->device_id == device_id && p->command == command)
+    {
+      slot = p;
+      break;
+    }
+    if (!p->in_use && !slot) slot = p;
+  }
+  if (!slot) return; /* table full: this one goes out once */
+  slot->in_use = true;
+  slot->device_id = device_id;
+  slot->command = command;
+  slot->idx = precondition_idx;
+  slot->attempts = 1;
+  slot->sent_ms = HAL_GetTick();
+}
+
+static void cmd_acked(uint8_t device_id, uint8_t command)
+{
+  for (uint8_t i = 0; i < HOST_CMD_PENDING; i++)
+  {
+    pending_cmd_t* p = &s_pending[i];
+    if (p->in_use && p->device_id == device_id && p->command == command) p->in_use = false;
+  }
+}
+
+void host_cmd_tick(uint32_t now_ms)
+{
+  /* sent_ms can be newer than the tick's snapshot; read the clock here so the
+   * elapsed time cannot wrap. */
+  (void)now_ms;
+  now_ms = HAL_GetTick();
+  for (uint8_t i = 0; i < HOST_CMD_PENDING; i++)
+  {
+    pending_cmd_t* p = &s_pending[i];
+    if (!p->in_use) continue;
+    if (!s_retx)
+    {
+      p->in_use = false;
+      continue;
+    }
+    if ((uint32_t)(now_ms - p->sent_ms) < HOST_CMD_RETX_MS) continue;
+    repl_async_begin();
+    if (p->attempts >= HOST_CMD_ATTEMPTS)
+    {
+      vcp("[host] dev %u never ACKed %s (%u attempts)\r\n", p->device_id, cmd_name(p->command),
+          (unsigned)HOST_CMD_ATTEMPTS);
+      p->in_use = false;
+    }
+    else
+    {
+      p->attempts++;
+      p->sent_ms = now_ms;
+      vcp("[host] no ACK for %s from dev %u -> retransmit %u/%u\r\n", cmd_name(p->command),
+          p->device_id, p->attempts, (unsigned)HOST_CMD_ATTEMPTS);
+      cmd_emit(p->device_id, p->command, p->idx);
+    }
+    repl_async_end();
+  }
+}
+
 void on_act_ack(void* user,
                 uint8_t device_id,
                 const apex_activation_ack_t* ack)
 {
   (void)user;
+  cmd_acked(device_id, ack->acked_command);
   repl_async_begin();
   vcp("[host] dev %u ACK cmd=%u -> %s (state=%s)\r\n",
       device_id,
@@ -239,6 +364,8 @@ void auto_fire_preconditions(void)
       }
       if (!b->auto_trigger) continue; /* host would prompt the operator */
       if (d->start_sent_mask & bit) continue; /* already fired this arming */
+      /* §7.4: wait for this session's first STATUS before acting on state. */
+      if (!d->has_status) continue;
 
       uint8_t pstate = (idx < d->n_precond) ? d->precond_states[idx]
                                             : APEX_PRECOND_NOT_STARTED;
@@ -250,7 +377,7 @@ void auto_fire_preconditions(void)
             d->device_id,
             idx);
         repl_async_end();
-        apex_activation_host_start_precondition(&s_acthost, d->device_id, idx);
+        host_cmd_send(d->device_id, APEX_ACT_CMD_START_PRECONDITION, idx);
         d->start_sent_mask |= bit;
       }
     }

@@ -4,7 +4,7 @@
 # package carries under Drivers/STM32G4xx_HAL_Driver/.
 #
 # Only the host emulator has a G4 (NUCLEO-G491RE) variant; the reference device
-# stays G0. So a single cc_library is defined, mirroring the G0 overlay's
+# builds for G0 and H5. So a single cc_library is defined, mirroring the G0 overlay's
 # host_emulator_hal but pulling the G4 conf/headers/sources.
 #
 # Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.

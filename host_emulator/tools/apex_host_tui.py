@@ -144,11 +144,26 @@ C_RX, C_TX, C_EVT, C_ERR, C_TITLE, C_DIM, C_SEL, C_HDR, C_OK, C_WARN, C_WALK = r
 
 
 class App:
+    # Overridable by a subclass that reuses this shell for another board.
+    TITLE = " APEX host monitor"
+    MENU_ITEMS = MENU
+    HELP = HELP_LINES
+    STATE_H = STATE_H
+    PROMPT_MAX = 80
+
+    def make_model(self) -> Model:
+        return Model()
+
+    @property
+    def state_h(self) -> int:
+        """Rows of the state panel above the traffic feed."""
+        return self.STATE_H
+
     def __init__(self, stdscr, link, args) -> None:
         self.scr = stdscr
         self.link = link
         self.args = args
-        self.model = Model()
+        self.model = self.make_model()
         self.feed: Deque[FeedEntry] = deque(maxlen=FEED_MAX)
         self.pending_while_paused: List[FeedEntry] = []
         self.show_tx = True
@@ -156,7 +171,9 @@ class App:
         self.view = "raw" if args.raw else "decoded"
         self.paused = False
         self.focus = "menu"
-        self.menu: List[MenuItem] = MENU
+        self.menu: List[MenuItem] = self.MENU_ITEMS
+        # Sized from the longest label (+ mark, state marker, gap, scroll column).
+        self.menu_w = max(MENU_W, max(len(i.label) for i in self.menu) + 4 + 4)
         self.menu_stack: List[Tuple[List[MenuItem], int, int]] = []
         self.sel = 1
         self.menu_top = 0
@@ -397,7 +414,7 @@ class App:
         if self.walk.running:
             items.append(MenuItem("abort walk (running)", action="walk:abort", hint="stop the current walk (also key a)"))
         for p in list_profiles(self.walk_dirs):
-            items.append(MenuItem(p.stem[:MENU_W - 6], action=f"walk:start:{p.path}", hint=p.doc or p.path))
+            items.append(MenuItem(p.stem[:self.menu_w - 6], action=f"walk:start:{p.path}", hint=p.doc or p.path))
         items += [
             MenuItem("run from path...", prompt="walk_path", hint="path or stem of a walk profile"),
             MenuItem("firmware built-in run", cmd="run", hint="the emulator's own fixed walk"),
@@ -568,7 +585,7 @@ class App:
         elif ch == 21:  # Ctrl-U
             p["buf"] = ""
         elif 32 <= ch < 127:
-            if len(p["buf"]) < 80:
+            if len(p["buf"]) < self.PROMPT_MAX:
                 p["buf"] += chr(ch)
             p["err"] = ""
         self.dirty = True
@@ -590,8 +607,8 @@ class App:
     def _geom(self) -> Tuple[int, int, int, int]:
         """(height, width, right-pane x, feed height)."""
         h, w = self.scr.getmaxyx()
-        rx = MENU_W + 1
-        feed_h = h - 2 - STATE_H - 1
+        rx = self.menu_w + 1
+        feed_h = h - 2 - self.state_h - 1
         return h, w, rx, feed_h
 
     # -- draw --------------------------------------------------------------
@@ -606,6 +623,7 @@ class App:
         self._draw_title(w)
         self._draw_menu(h)
         self._draw_state()
+        self._draw_feed_header()
         self._draw_feed()
         self._draw_bottom(h, w)
         if self.help:
@@ -617,7 +635,7 @@ class App:
         mon = "ON" if m.host.mon_on else ("off" if m.host.mon_seen else "?")
         link = "LINK" if getattr(self.link, "connected", False) else "NO LINK"
         parts = [
-            " APEX host monitor", self.link.port_name, f"board={m.host.board}", f"mon:{mon}",
+            self.TITLE, self.link.port_name, f"board={m.host.board}", f"mon:{mon}",
             "tx:" + ("shown" if self.show_tx else "hidden"), f"view:{self.view}",
         ]
         if self.paused:
@@ -635,7 +653,7 @@ class App:
         rows = bottom - top
         # vertical separator
         for y in range(top, bottom + 1):
-            self.put(y, MENU_W, "│" if not self.args.ascii else "|", self.attr(C_DIM))
+            self.put(y, self.menu_w, "│" if not self.args.ascii else "|", self.attr(C_DIM))
         # keep selection visible
         if self.sel < self.menu_top:
             self.menu_top = self.sel
@@ -649,17 +667,17 @@ class App:
             item = self.menu[idx]
             y = top + i
             if item.group:
-                self.put(y, 0, f" {item.label}", self.attr(C_HDR, curses.A_BOLD), MENU_W)
+                self.put(y, 0, f" {item.label}", self.attr(C_HDR, curses.A_BOLD), self.menu_w)
             elif idx == self.sel:
                 mark = ">" if self.focus == "menu" else " "
-                self.put(y, 0, f"{mark} {self._menu_label(item):<{MENU_W - 3}}", self.attr(C_SEL, curses.A_BOLD if self.focus == "menu" else 0), MENU_W - 1)
+                self.put(y, 0, f"{mark} {self._menu_label(item):<{self.menu_w - 3}}", self.attr(C_SEL, curses.A_BOLD if self.focus == "menu" else 0), self.menu_w - 1)
             else:
-                self.put(y, 0, f"  {self._menu_label(item)}", 0, MENU_W)
+                self.put(y, 0, f"  {self._menu_label(item)}", 0, self.menu_w)
         if len(self.menu) > rows:
             if self.menu_top > 0:
-                self.put(top, MENU_W - 1, "▲" if not self.args.ascii else "^", self.attr(C_DIM))
+                self.put(top, self.menu_w - 1, "▲" if not self.args.ascii else "^", self.attr(C_DIM))
             if self.menu_top + rows < len(self.menu):
-                self.put(bottom, MENU_W - 1, "▼" if not self.args.ascii else "v", self.attr(C_DIM))
+                self.put(bottom, self.menu_w - 1, "▼" if not self.args.ascii else "v", self.attr(C_DIM))
 
     def _draw_state(self) -> None:
         h, w, rx, _ = self._geom()
@@ -697,7 +715,7 @@ class App:
         y += 1
         self.put(y, rx, " DEVICES ", self.attr(C_HDR, curses.A_BOLD))
         y += 1
-        max_y = 1 + STATE_H - 1
+        max_y = 1 + self.state_h - 1
         if not m.devs:
             self.put(y, rx + 1, "(none discovered yet)", self.attr(C_DIM))
         for dev_id in sorted(m.devs):
@@ -746,8 +764,11 @@ class App:
                 txt = "  ".join(f"{codec.display_target(t)}:\"{s}\"" for t, s in osd)
                 self.put(y, rx + 8, "osd " + txt, self.attr(C_DIM), width - 9)
                 y += 1
-        # separator under the state panel
-        sep_y = 1 + STATE_H
+
+    def _draw_feed_header(self) -> None:
+        """Separator under the state panel, carrying the feed title."""
+        _, w, rx, _ = self._geom()
+        sep_y = 1 + self.state_h
         self.put(sep_y, rx, ("─" if not self.args.ascii else "-") * (w - rx), self.attr(C_DIM))
         title = " TRAFFIC " + ("(device->host + host->device)" if self.show_tx else "(device->host only)") + " "
         self.put(sep_y, rx + 1, title, self.attr(C_HDR, curses.A_BOLD))
@@ -825,7 +846,7 @@ class App:
 
     def _draw_feed(self) -> None:
         h, w, rx, feed_h = self._geom()
-        top = 1 + STATE_H + 1
+        top = 1 + self.state_h + 1
         width = w - rx - 1
         entries = [e for e in self.feed if self.show_tx or e.kind != "tx"]
         rows: List[Tuple[str, int]] = []
@@ -888,13 +909,13 @@ class App:
 
     def _draw_help(self, h: int, w: int) -> None:
         bw = min(w - 4, 74)
-        bh = min(h - 4, len(HELP_LINES) + 4)
+        bh = min(h - 4, len(self.HELP) + 4)
         y0 = (h - bh) // 2
         x0 = (w - bw) // 2
         for i in range(bh):
             self.put(y0 + i, x0, " " * bw, self.attr(C_TITLE))
         self.put(y0, x0 + 2, " keys ", self.attr(C_TITLE, curses.A_BOLD))
-        for i, line in enumerate(HELP_LINES[:bh - 3]):
+        for i, line in enumerate(self.HELP[:bh - 3]):
             self.put(y0 + 2 + i, x0 + 2, line, self.attr(C_TITLE), bw - 4)
         self.put(y0 + bh - 1, x0 + 2, " any key to close ", self.attr(C_TITLE, curses.A_BOLD))
 
